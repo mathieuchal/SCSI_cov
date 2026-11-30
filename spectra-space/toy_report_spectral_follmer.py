@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 from plotstyle import *
 
 setup()
-RESULTS = "results/toys"
+RESULTS = "results/toys_M=-1"
 PNG = "figs"
 TXT = f"{PNG}/table_spectral_follmer.txt"
 os.makedirs(PNG, exist_ok=True)
