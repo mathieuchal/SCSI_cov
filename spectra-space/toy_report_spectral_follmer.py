@@ -6,11 +6,12 @@ toy_figs_common.py T5 block (which read the deleted results/toys/trajectory.json
 rebuilt against the current per-toy/per-tag schema instead. Run as the final step of
 train_iw_ri_d8.sh/train_iso_diag_d8.sh/train_all_spectra.sh, after training + log-score + W1 eval."""
 import json, os
+import numpy as np
 import matplotlib.pyplot as plt
 from plotstyle import *
 
 setup()
-RESULTS = "results/toys"
+RESULTS = "results/toys_M=-1"
 PNG = "figs"
 TXT = f"{PNG}/table_spectral_follmer.txt"
 os.makedirs(PNG, exist_ok=True)
@@ -47,12 +48,19 @@ def fig_and_table_spectral_follmer():
         # row 0: validation log-score curve, as a gap to the oracle (0 = matches oracle exactly)
         ls = {int(k): v for k, v in tr["val_curve"].items()}; ks = sorted(ls)
         orc = o["oracle"]["value"]; iw_gap = o["iw_ml"]["value"] - orc
-        gap = [ls[k] - orc for k in ks]
+        gap = np.array([ls[k] - orc for k in ks])
         a0 = axs[0, j]
         a0.axhline(0, color=INK, lw=1.3)
         a0.axhline(iw_gap, color=ORANGE, lw=1.4, ls=(0, (4, 2)))
         a0.plot(ks, gap, "-o", color=BLUE, ms=2.6)
         a0.plot([best_k], [ls[best_k] - orc], "o", ms=7, mfc="none", mec=INK, mew=1.2)
+        # robust ylim: always include 0 (the oracle axhline) and both the full gap range and the IW line,
+        # regardless of sign -- a naive ylim assuming gap/iw_gap are always negative (SC-SI/IW-fit below
+        # the oracle) breaks (inverted/degenerate ylim) for a toy where the oracle itself scores worse
+        # (seen for other toys where the HMC reference posterior happens to score below both methods).
+        lo, hi = min(gap.min(), iw_gap, 0.0), max(gap.max(), iw_gap, 0.0)
+        pad = 0.10 * (hi - lo) if hi > lo else 1.0
+        a0.set_ylim(lo - pad, hi + pad)
         a0.set_title(f"{title}\n({toy})", fontsize=9.5)
         if j == 0:
             a0.set_ylabel("validation log-score\n(nats/task, vs oracle)")
