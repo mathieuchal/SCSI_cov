@@ -235,16 +235,16 @@ fold_bounds = [(fold_years[i], fold_years[i + 1] if i + 1 < len(fold_years) else
 all_rows = []          # per-case records
 path_records = []      # time series for figures
 names = ["SCM", "OAS shrinkage", "LW nonlinear shrinkage", "PCA K=1", "PCA K=3", "PCA K=GD (plug-in)", "PCA K=Bayes (SC-SI)", "PCA K=Bayes (IW)",
-         "IW post. mean", "SC-SI post. mean", "SC-SI Stein-opt.", "RIE"]          # RIE last: var_{i} indices unchanged
+         "IW post. mean", "SC-SI post. mean", "SC-SI Stein-opt.", "BBP"]          # BBP last: var_{i} indices unchanged
 out_cases = {n: {"var": [], "stein_fwd": []} for n in names}
 Ks = {"GD": [], "post": [], "postIW": []}
-meta_all, fold_all, ll_scores = [], [], {"SCM": [], "OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "RIE": []}
+meta_all, fold_all, ll_scores = [], [], {"SCM": [], "OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "BBP": []}
 dl_scores = {k: [] for k in ll_scores}          # per-day log-score of the forward daily returns (nats/day)
 dt_scores = {k: [] for k in ll_scores}          # same, Student-t predictive with covariance C and the fold's nu (nats/day)
 NU_GRID = [2.5, 3, 3.5, 4, 4.5, 5, 5.2, 6, 7, 8, 10, 15, 30, 100]
 NU_DEFAULT = 7.0
 NU_HAT, TSEL = {}, {}
-pit_store = {"OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "SCM": [], "RIE": []}
+pit_store = {"OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "SCM": [], "BBP": []}
 risk_store = []
 fac_store = {k: [] for k in ('pm_post', 'pm_plug', 'nm_mean', 'nm_sd')}    # per-case posterior of the number of meaningful factors
 
@@ -414,7 +414,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
         "IW post. mean": D_iw.mean(1),
         "SC-SI post. mean": D_si.mean(1),
         "SC-SI Stein-opt.": torch.linalg.inv(torch.linalg.inv(D_si).mean(1)),
-        "RIE": rie_shrink(Cal, N),                     # Bun-Bouchaud-Potters rotationally invariant estimator, n = N
+        "BBP": rie_shrink(Cal, N),                     # BBP: Bun-Bouchaud-Potters rotationally invariant estimator (RIE), n = N
     }
     for n_, C_hat in est.items():
         w = mv_weights(C_hat)
@@ -427,13 +427,13 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     ll_scores["SCM"].append(wishart_logscore(Fwd, NfE, Cal).cpu().numpy())
     ll_scores["OAS shrinkage"].append(wishart_logscore(Fwd, NfE, est["OAS shrinkage"]).cpu().numpy())
     ll_scores["LW nonlinear shrinkage"].append(wishart_logscore(Fwd, NfE, est["LW nonlinear shrinkage"]).cpu().numpy())
-    ll_scores["RIE"].append(wishart_logscore(Fwd, NfE, est["RIE"]).cpu().numpy())
+    ll_scores["BBP"].append(wishart_logscore(Fwd, NfE, est["BBP"]).cpu().numpy())
     ll_scores["IW"].append(posterior_predictive_logscore(Fwd, NfE, D_iw).cpu().numpy())
     ll_scores["SC-SI"].append(posterior_predictive_logscore(Fwd, NfE, D_si).cpu().numpy())
     # per-day predictive log-score of the forward daily return vectors (Lebesgue density of observed data, no N_forward)
     Rf = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, baskets[b]] for b, e in meta]), dtype=DT, device=dev)
     for nm, Cs in (("SC-SI", D_si), ("IW", D_iw), ("SCM", Cal[:, None]), ("OAS shrinkage", est["OAS shrinkage"][:, None]),
-                   ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None]), ("RIE", est["RIE"][:, None])):
+                   ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None]), ("BBP", est["BBP"][:, None])):
         dl_scores[nm].append(daily_return_logscore(Rf, Cs).cpu().numpy())
         dt_scores[nm].append(daily_t_logscore(Rf, Cs, NU_HAT[fi]).cpu().numpy())
     # calibration of forward directional variances (assets + equal-weight)
@@ -442,7 +442,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     for nm, Cs in (("SC-SI", D_si), ("IW", D_iw), ("SCM", Cal[:, None].expand(-1, J, -1, -1)),
                    ("OAS shrinkage", est["OAS shrinkage"][:, None].expand(-1, J, -1, -1)),
                    ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None].expand(-1, J, -1, -1)),
-                   ("RIE", est["RIE"][:, None].expand(-1, J, -1, -1))):
+                   ("BBP", est["BBP"][:, None].expand(-1, J, -1, -1))):
         pit, _, _ = directional_pit(Fwd, NfE, Cs, dirs, gen=torch.Generator(device=dev).manual_seed(9))
         pit_store[nm].append(pit.cpu().numpy())
 
