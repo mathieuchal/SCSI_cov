@@ -86,6 +86,11 @@ python fin_paper_tables.py     # figs/fin_paper_tables.txt (LaTeX: estimators, (
 Both scripts only read the files of steps 1–2 (and, for the tables, the data of step 0); nothing is recomputed except
 bootstrap intervals with a fixed seed.
 
+The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), the RIE of Bun,
+Bouchaud and Potters (rotationally invariant estimator, `covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
+(2017) with the inverse-Wishart regularisation) and the IW-ML conjugate posterior. OAS, LW-NLS and RIE use the sample
+size n = N = 19, except in panel (a), where OAS and LW-NLS use the tuned n of step 2.
+
 **The figure** has four panels:
 - (a) min-variance portfolio, relative to OAS with tuned n;
 - (b) 12-month rolling coverage of the 50/80/95% intervals;
@@ -93,7 +98,8 @@ bootstrap intervals with a fixed seed.
 - (d) daily log-score gains, Gaussian and Student-t.
 
 **The tables:**
-- the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`;
+- the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`; RIE is in
+  all three tables;
 - table (a) reports coverage overall and by tercile of market volatility, and the three log-score gains over the
   sample covariance.
 

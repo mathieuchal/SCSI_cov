@@ -2,7 +2,7 @@
 
   (a) min-variance portfolio: mean log(realised variance / OAS) with month-block bootstrap 95% CI, and annualised
       volatility; OAS and LW-NLS use the sample size n tuned on each fold's validation pairs (fin_shrink_n_tune.py),
-      the tuned OAS is the reference
+      the tuned OAS is the reference; RIE (Bun-Bouchaud-Potters) uses n = N
   (b) coverage of the 50/80/95% central predictive intervals of forward variances, 12-month rolling
   (c) tempered (N_forward) matrix log-score gain over the sample covariance (nats / 21-day window)
   (d) daily-return log-score gain over the sample covariance (nats / day): Gaussian, and Student-t with nu fitted per fold
@@ -33,6 +33,7 @@ RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"     # MLP-4 w1024, 30 
 RES = os.path.join(HERE, "results")
 OUT = os.path.join(HERE, "figs", "fig_finance.png")
 LIGHT_BLUE = "#79aee8"
+MAGENTA = "#e87ba4"                                             # categorical slot 5 of the reference palette (RIE)
 LEVELS = (0.5, 0.8, 0.95)
 
 
@@ -51,7 +52,7 @@ def fig_finance():
     cov = {lv: {n: roll(bym(inside(p, lv).mean(1))) for n, p in pit.items()} for lv in levels}
     for lv in levels:
         print(f"    overall {lv:.0%} coverage: " + "  ".join(f"{n} {inside(p, lv).mean():.3f}" for n, p in pit.items()))
-    meths = ("SC-SI", "IW", "OAS_shrinkage", "SCM", "LW_nonlinear_shrinkage")
+    meths = ("SC-SI", "IW", "OAS_shrinkage", "SCM", "LW_nonlinear_shrinkage", "RIE")
     ll = {n: z["ll_" + n] for n in meths}                                             # tempered (N_forward) matrix log-score, nats / window
     gain = {n: roll(bym(ll[n] - ll["SCM"])) for n in meths[:3] + meths[4:]}
     daily = True
@@ -65,12 +66,12 @@ def fig_finance():
     V["OAS shrinkage"], V["LW nonlinear shrinkage"] = tz["oas_tuned"], tz["lw_tuned"]
     shr_lab = "tuned n"
     mv = {n: dict(log_var_ratio_vs_OAS=bootstrap_ci(np.log(v / V["OAS shrinkage"]), end), ann_vol=np.sqrt(252 * v.mean())) for n, v in V.items()}
-    for n in ("SC-SI Stein-opt.", "SC-SI post. mean", "LW nonlinear shrinkage", "IW post. mean"):
+    for n in ("SC-SI Stein-opt.", "SC-SI post. mean", "LW nonlinear shrinkage", "RIE", "IW post. mean"):
         print(f"    {n:24s} {mv[n]['log_var_ratio_vs_OAS'][0]:+.4f}  vol {mv[n]['ann_vol']:.2f}%")
-    order = ["SCM", "LW nonlinear shrinkage", "PCA K=GD (plug-in)", "OAS shrinkage", "IW post. mean", "SC-SI Stein-opt.", "SC-SI post. mean"]
-    label = {"SCM": "sample cov.", "LW nonlinear shrinkage": f"LW-NLS, {shr_lab}", "PCA K=GD (plug-in)": "PCA, GD rule", "OAS shrinkage": f"OAS, {shr_lab} (ref.)",
+    order = ["SCM", "LW nonlinear shrinkage", "RIE", "PCA K=GD (plug-in)", "OAS shrinkage", "IW post. mean", "SC-SI Stein-opt.", "SC-SI post. mean"]
+    label = {"SCM": "sample cov.", "LW nonlinear shrinkage": f"LW-NLS, {shr_lab}", "RIE": "RIE, n = N", "PCA K=GD (plug-in)": "PCA, GD rule", "OAS shrinkage": f"OAS, {shr_lab} (ref.)",
              "IW post. mean": "IW post. mean", "SC-SI Stein-opt.": "SC-SI Stein-opt.", "SC-SI post. mean": "SC-SI post. mean"}
-    col = {"SCM": GRAY, "LW nonlinear shrinkage": YELLOW, "PCA K=GD (plug-in)": GRAY, "OAS shrinkage": AQUA, "IW post. mean": ORANGE,
+    col = {"SCM": GRAY, "LW nonlinear shrinkage": YELLOW, "RIE": MAGENTA, "PCA K=GD (plug-in)": GRAY, "OAS shrinkage": AQUA, "IW post. mean": ORANGE,
            "SC-SI Stein-opt.": LIGHT_BLUE, "SC-SI post. mean": BLUE}
     rc = {"font.size": 8.5, "axes.titlesize": 9, "axes.titleweight": "normal", "axes.labelsize": 8.5, "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.fontsize": 8.5}
     with plt.rc_context(rc):
@@ -127,17 +128,17 @@ def fig_finance():
         a1s[nb // 2].set_ylabel("coverage")
         a1.set_title("(b) Interval coverage of forward variances (" + ", ".join(f"{lv:.0%}" for lv in levels) + ")" if nb > 1
                      else f"(b) {levels[0]:.0%} interval coverage of forward variances", loc="center")
-        for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
+        for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("RIE", MAGENTA, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
             a2.plot(t, gain[n], color=c, lw=lw)
         a2.axhline(0, color=GRAY, lw=0.8); a2.set_ylabel("nats"); a2.set_title("(c) Tempered log-score gain vs sample cov. (nats / window)", loc="center")
         if daily:
             plt.setp(a2.get_xticklabels(), visible=False)
-            for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
+            for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("RIE", MAGENTA, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
                 a3.plot(t, dgain[n], color=c, lw=lw)
             a3.axhline(0, color=GRAY, lw=0.8); a3.set_ylabel("nats / day"); a3.set_title("(d) Daily-return log-score gain vs sample cov. (nats / day)", loc="center")
             if a4 is not None:
                 plt.setp(a3.get_xticklabels(), visible=False)
-                for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
+                for n, c, lw in (("LW_nonlinear_shrinkage", YELLOW, 0.7), ("RIE", MAGENTA, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
                     a4.plot(t, tgain[n], color=c, lw=lw)
                 a4.axhline(0, color=GRAY, lw=0.8)
                 tmax = max(np.nanmax(v) for v in tgain.values()); a4.set_ylim(min(0, min(np.nanmin(v) for v in tgain.values())) - 0.05, tmax * 1.45)   # headroom for the strip label
@@ -148,8 +149,8 @@ def fig_finance():
                 a3.set_ylabel(""); a4.set_ylabel(""); fig.text(a3.get_position().x0 - 0.05, (a3.get_position().y1 + a4.get_position().y0) / 2, "nats / day", rotation=90, ha="center", va="center", fontsize=8.5, color=INK2)
                 a3 = a4
         a3.set_xlim(t[0] - np.timedelta64(20, "D"), t[-1] + np.timedelta64(20, "D")); a3.xaxis.set_major_locator(mdates.YearLocator(5)); a3.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-        h = [plt.Line2D([], [], color=c, lw=3.5) for c in (GRAY, AQUA, YELLOW, ORANGE, BLUE)]
-        fig.legend(h, ["sample cov.", "OAS", "LW-NLS", "IW conj", "SC-SI"], loc="lower center", ncol=5, bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=1.4)
+        h = [plt.Line2D([], [], color=c, lw=3.5) for c in (GRAY, AQUA, YELLOW, MAGENTA, ORANGE, BLUE)]
+        fig.legend(h, ["sample cov.", "OAS", "LW-NLS", "RIE", "IW conj", "SC-SI"], loc="lower center", ncol=6, bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=1.4)
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         fig.savefig(OUT, dpi=300, bbox_inches="tight"); plt.close(fig); print("wrote", OUT)
 
