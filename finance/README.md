@@ -67,13 +67,13 @@ evaluates it on the test months. It adds this validation curve to `{TAG}_fold{i}
 | `results/{RUN}_results.json` | summary: N, N_forward, number of test cases, min-variance table (`mv`), log-scores, coverage |
 | `results/{RUN}_arrays.npz` | per-test-case arrays: realised variances `var_*`, PITs `pit_*`, log-scores `ll_*` (tempered), `dl_*` (Gaussian daily), `dt_*` (Student-t daily), `nu_hat`, dates and folds |
 
-## 2. OAS / LW / BBP with a tuned sample size: `fin_shrink_n_tune.py`
+## 2. OAS / LW / RIE (BBP) with a tuned sample size: `fin_shrink_n_tune.py`
 
 ```bash
 python fin_shrink_n_tune.py > ../log-space/logs/fin_shrink_n_tune_selT.log 2>&1   # -> results/{RUN}_shrinkn_tuned.npz
 ```
 
-For each fold, this script chooses the sample size n given to OAS, LW-NLS and BBP on the validation pairs, then applies it
+For each fold, this script chooses the sample size n given to OAS, LW-NLS and RIE (BBP) on the validation pairs, then applies it
 to the test cases. Panel (a) of the figure uses OAS with this tuned n as its reference.
 
 ## 3. Figure and tables
@@ -86,10 +86,10 @@ python fin_paper_tables.py     # figs/fin_paper_tables.txt (LaTeX: estimators, (
 Both scripts only read the files of steps 1–2 (and, for the tables, the data of step 0); nothing is recomputed except
 bootstrap intervals with a fixed seed.
 
-The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), BBP, the rotationally invariant estimator
-(RIE) of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
-(2017) with the inverse-Wishart regularisation) and the IW-ML conjugate posterior. OAS, LW-NLS and BBP use the sample
-size n = N = 19, except in panel (a), where OAS, LW-NLS and BBP use the tuned n of step 2.
+The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), RIE (BBP), the rotationally invariant
+estimator of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
+(2017) with the inverse-Wishart regularisation) and the IW-ML conjugate posterior. OAS, LW-NLS and RIE (BBP) use the sample
+size n = N = 19, except in panel (a), where OAS, LW-NLS and RIE (BBP) use the tuned n of step 2.
 
 **The figure** has four panels:
 - (a) min-variance portfolio, relative to OAS with tuned n;
@@ -98,7 +98,7 @@ size n = N = 19, except in panel (a), where OAS, LW-NLS and BBP use the tuned n 
 - (d) daily log-score gains, Gaussian and Student-t.
 
 **The tables:**
-- the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`; BBP is in
+- the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`; RIE (BBP) is in
   all three tables;
 - table (a) reports coverage overall and by tercile of market volatility, and the three log-score gains over the
   sample covariance.

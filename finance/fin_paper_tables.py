@@ -31,7 +31,7 @@ bf = lambda s, b: rf"$\mathbf{{{s}}}$" if b else f"${s}$"
 
 
 def table_estimators(res):
-    rows = [("OAS", "OAS shrinkage"), ("Sample cov.", "SCM"), ("LW-NLS", "LW nonlinear shrinkage"), ("BBP", "BBP"), None,
+    rows = [("OAS", "OAS shrinkage"), ("Sample cov.", "SCM"), ("LW-NLS", "LW nonlinear shrinkage"), ("RIE (BBP)", "BBP"), None,
             ("IW-ML posterior mean", "IW post. mean"), (r"\scsi{} posterior mean", "SC-SI post. mean"),
             (r"\scsi{} Stein-optimal", "SC-SI Stein-opt."), None,
             (r"PCA, $K{=}1$", "PCA K=1"), (r"PCA, $K{=}3$", "PCA K=3"), ("PCA, Gavish--Donoho $K$", "PCA K=GD (plug-in)"),
@@ -49,7 +49,7 @@ def table_estimators(res):
 
 
 def table_a(z, reg, end):
-    rows = [("Sample cov.", "SCM"), ("OAS", "OAS_shrinkage"), ("LW-NLS", "LW_nonlinear_shrinkage"), ("BBP", "BBP"), ("IW-ML", "IW"),
+    rows = [("Sample cov.", "SCM"), ("OAS", "OAS_shrinkage"), ("LW-NLS", "LW_nonlinear_shrinkage"), ("RIE (BBP)", "BBP"), ("IW-ML", "IW"),
             (r"\scsi{}", "SC-SI")]
     inside = lambda p, lv: ((p > (1 - lv) / 2) & (p < 1 - (1 - lv) / 2)).mean(1)
     terc = {k: [float(inside(z["pit_" + k], 0.8)[reg == r].mean()) for r in range(3)] for _, k in rows}
@@ -73,7 +73,7 @@ def table_a(z, reg, end):
 
 def table_b(res, z, reg, end):
     rows = [(r"\scsi{} posterior mean", "SC-SI post. mean"), (r"\scsi{} Stein-optimal", "SC-SI Stein-opt."),
-            ("IW-ML posterior mean", "IW post. mean"), ("LW-NLS", "LW nonlinear shrinkage"), ("BBP", "BBP"), ("Sample cov.", "SCM")]
+            ("IW-ML posterior mean", "IW post. mean"), ("LW-NLS", "LW nonlinear shrinkage"), ("RIE (BBP)", "BBP"), ("Sample cov.", "SCM")]
     V = {n: z[f"var_{i}"] for i, n in enumerate(res["mv"])}
     val = {k: [bootstrap_ci(np.log(V[k] / V["OAS shrinkage"])[reg == r], end[reg == r]) for r in range(3)] for _, k in rows}
     best = [min(val, key=lambda k: round(val[k][r][0], 3)) for r in range(3)]
@@ -92,7 +92,7 @@ if __name__ == "__main__":
     q1, q2 = np.quantile(vol, [1 / 3, 2 / 3])
     reg = ((vol > q1).astype(int) + (vol > q2).astype(int))[np.searchsorted(ue, end)]
     nu = "/".join(f"{float(v):g}" for v in z["nu_hat"])
-    head = (f"% run {RUN}: N={res['N']}, N_forward={res['N_forward']}, {res['n_cases']} test cases; OAS/LW/BBP with n=N;\n"
+    head = (f"% run {RUN}: N={res['N']}, N_forward={res['N_forward']}, {res['n_cases']} test cases; OAS/LW/RIE (BBP) with n=N;\n"
             f"% volatility terciles {q1:.1f}% / {q2:.1f}%; Student-t nu per fold {nu}; month-block bootstrap 95% CI")
     txt = "\n\n".join([head, "% --- estimators (min-variance portfolio)", "\n".join(table_estimators(res)),
                        "% --- (a) calibration and scores", "\n".join(table_a(z, reg, end)),

@@ -3,7 +3,7 @@
   (a) min-variance portfolio: mean log(realised variance / OAS) with month-block bootstrap 95% CI, and annualised
       volatility; OAS, LW-NLS and BBP (Bun-Bouchaud-Potters rotationally invariant estimator) use the sample size n
       tuned on each fold's validation pairs (fin_shrink_n_tune.py), the tuned OAS is the reference
-  (b) coverage of the 50/80/95% central predictive intervals of forward variances, 12-month rolling
+  (b) coverage of the 50/80/95% central predictive intervals of forward variances, 12-month rolling (no LW-NLS)
   (c) tempered (N_forward) matrix log-score gain over the sample covariance (nats / 21-day window)
   (d) daily-return log-score gain over the sample covariance (nats / day): Gaussian, and Student-t with nu fitted per fold
 
@@ -46,7 +46,7 @@ def fig_finance():
         k = np.ones(w); return np.convolve(x, k, "same") / np.convolve(np.ones_like(x), k, "same")
     refit = [t[np.searchsorted(ue, end[fold == f].min())] for f in (1, 2)]
     crises = [("dot-com", "2000-03-01", "2002-10-01"), ("GFC", "2007-12-01", "2009-06-30"), ("COVID", "2020-02-15", "2020-05-01")]
-    pit = {n: z["pit_" + n] for n in ("SC-SI", "IW", "OAS_shrinkage", "SCM")}
+    pit = {n: z["pit_" + n] for n in ("SC-SI", "IW", "OAS_shrinkage", "SCM", "BBP")}
     levels = LEVELS
     inside = lambda p, lv: ((p > (1 - lv) / 2) & (p < 1 - (1 - lv) / 2))     # central interval of the predictive law
     cov = {lv: {n: roll(bym(inside(p, lv).mean(1))) for n, p in pit.items()} for lv in levels}
@@ -69,7 +69,7 @@ def fig_finance():
     for n in ("SC-SI Stein-opt.", "SC-SI post. mean", "LW nonlinear shrinkage", "BBP", "IW post. mean"):
         print(f"    {n:24s} {mv[n]['log_var_ratio_vs_OAS'][0]:+.4f}  vol {mv[n]['ann_vol']:.2f}%")
     order = ["SCM", "LW nonlinear shrinkage", "BBP", "PCA K=GD (plug-in)", "OAS shrinkage", "IW post. mean", "SC-SI Stein-opt.", "SC-SI post. mean"]
-    label = {"SCM": "sample cov.", "LW nonlinear shrinkage": f"LW-NLS, {shr_lab}", "BBP": f"BBP, {shr_lab}", "PCA K=GD (plug-in)": "PCA, GD rule", "OAS shrinkage": f"OAS, {shr_lab} (ref.)",
+    label = {"SCM": "sample cov.", "LW nonlinear shrinkage": f"LW-NLS, {shr_lab}", "BBP": f"RIE (BBP), {shr_lab}", "PCA K=GD (plug-in)": "PCA, GD rule", "OAS shrinkage": f"OAS, {shr_lab} (ref.)",
              "IW post. mean": "IW post. mean", "SC-SI Stein-opt.": "SC-SI Stein-opt.", "SC-SI post. mean": "SC-SI post. mean"}
     col = {"SCM": GRAY, "LW nonlinear shrinkage": YELLOW, "BBP": MAGENTA, "PCA K=GD (plug-in)": GRAY, "OAS shrinkage": AQUA, "IW post. mean": ORANGE,
            "SC-SI Stein-opt.": LIGHT_BLUE, "SC-SI post. mean": BLUE}
@@ -114,7 +114,7 @@ def fig_finance():
                 a.axvline(r, color=INK3, lw=0.8, ls=(0, (2, 3)))
         YL = {0.5: ((0.15, 0.85), [0.3, 0.5, 0.7]), 0.8: ((0.45, 1.06), [0.6, 0.8, 1.0]), 0.95: ((0.7, 1.03), [0.8, 0.9, 1.0])}
         for a, lv in zip(a1s, levels):
-            for n, c, lw in (("SCM", GRAY, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
+            for n, c, lw in (("SCM", GRAY, 0.7), ("BBP", MAGENTA, 0.7), ("OAS_shrinkage", AQUA, 0.7), ("IW", ORANGE, 0.8), ("SC-SI", BLUE, 1.25)):
                 a.plot(t, cov[lv][n], color=c, lw=lw)
             a.axhline(lv, color=INK, lw=0.9, ls=(0, (4, 2)))
             (ylo, yhi), yt = YL.get(lv, ((0.0, 1.05), [0, 0.5, 1]))
@@ -150,7 +150,7 @@ def fig_finance():
                 a3 = a4
         a3.set_xlim(t[0] - np.timedelta64(20, "D"), t[-1] + np.timedelta64(20, "D")); a3.xaxis.set_major_locator(mdates.YearLocator(5)); a3.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
         h = [plt.Line2D([], [], color=c, lw=3.5) for c in (GRAY, AQUA, YELLOW, MAGENTA, ORANGE, BLUE)]
-        fig.legend(h, ["sample cov.", "OAS", "LW-NLS", "BBP", "IW conj", "SC-SI"], loc="lower center", ncol=6, bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=1.4)
+        fig.legend(h, ["sample cov.", "OAS", "LW-NLS", "RIE (BBP)", "IW conj", "SC-SI"], loc="lower center", ncol=6, bbox_to_anchor=(0.5, 0.0), columnspacing=1.6, handlelength=1.4)
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         fig.savefig(OUT, dpi=300, bbox_inches="tight"); plt.close(fig); print("wrote", OUT)
 
