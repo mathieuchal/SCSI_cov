@@ -1,14 +1,16 @@
 """Finance figure of the paper -> figs/fig_finance.png (7.4 in wide, 300 dpi).
 
   (a) min-variance portfolio: mean log(realised variance / OAS) with month-block bootstrap 95% CI, and annualised
-      volatility; OAS, LW-NLS and BBP (Bun-Bouchaud-Potters rotationally invariant estimator) use the sample size n
-      tuned on each fold's validation pairs (fin_shrink_n_tune.py), the tuned OAS is the reference
+      volatility; OAS is the reference
   (b) coverage of the 50/80/95% central predictive intervals of forward variances, 12-month rolling (no LW-NLS)
   (c) tempered (N_forward) matrix log-score gain over the sample covariance (nats / 21-day window)
   (d) daily-return log-score gain over the sample covariance (nats / day): Gaussian, and Student-t with nu fitted per fold
 
-Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore), results/{RUN}_shrinkn_tuned.npz
-(fin_shrink_n_tune.py). Nothing is recomputed except the bootstrap intervals of panel (a).
+OAS, LW-NLS and RIE (BBP, Bun-Bouchaud-Potters rotationally invariant estimator) use, in every panel, the sample size n
+tuned by fin_exp.py on each fold's validation pairs (--shrink_n tuned).
+
+Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore). Nothing is recomputed except the
+bootstrap intervals of panel (a).
 
     python fin_paper_fig.py
 """
@@ -60,10 +62,8 @@ def fig_finance():
     dgain = {n: roll(bym(dl[n] - dl["SCM"])) for n in meths[:3] + meths[4:]}
     tgain = {n: roll(bym(z["dt_" + n] - z["dt_SCM"])) for n in meths[:3] + meths[4:]}  # Student-t daily log-score, nu per fold
     nu_lab = "/".join(f"{float(v):g}" for v in z["nu_hat"])
-    # panel (a): per-case realised variances; OAS, LW and BBP use the sample size n tuned on each fold's validation pairs
+    # panel (a): per-case realised variances (OAS, LW and BBP at the n tuned by fin_exp.py)
     V = {n: z[f"var_{i}"] for i, n in enumerate(res["mv"])}
-    tz = np.load(f"{RES}/{RUN}_shrinkn_tuned.npz")
-    V["OAS shrinkage"], V["LW nonlinear shrinkage"], V["BBP"] = tz["oas_tuned"], tz["lw_tuned"], tz["bbp_tuned"]
     shr_lab = "tuned n"
     mv = {n: dict(log_var_ratio_vs_OAS=bootstrap_ci(np.log(v / V["OAS shrinkage"]), end), ann_vol=np.sqrt(252 * v.mean())) for n, v in V.items()}
     for n in ("SC-SI Stein-opt.", "SC-SI post. mean", "LW nonlinear shrinkage", "BBP", "IW post. mean"):

@@ -212,7 +212,7 @@ def nls_shrink(Ce, N):
     return (U * dt.unsqueeze(-2)) @ U.transpose(-1, -2)
 
 
-def rie_shrink(Ce, N):
+def rie_shrink(Ce, N, fallback="null"):
     """Rotationally invariant estimator (RIE) of Bun, Bouchaud & Potters, "Cleaning large correlation matrices: tools
     from random matrix theory", Physics Reports 666 (2017), Algorithm 1 (Sec. 8.1.2): the empirical optimal RIE (6.26)
     with the inverse-Wishart regularization of the small eigenvalues and trace preservation.
@@ -222,10 +222,13 @@ def rie_shrink(Ce, N):
         xi_i = l_i / |1 - q + q z_i g_i|^2;
     if l_i < 1, xi_i is multiplied by Gamma_i = (1 + alpha (l_i - 1)) / rie(z_i, q, g_iw(z_i)) when Gamma_i > 1, where
     g_iw is the Stieltjes transform of the sample spectrum of an inverse-Wishart population (kappa calibrated so that its
-    lower edge is the smallest sample eigenvalue, alpha = 1 / (1 + 2 q kappa); kappa -> infinity, the Marchenko-Pastur
-    null case, when that eigenvalue is not below the Marchenko-Pastur edge); the xi are then rescaled to the trace of
+    lower edge is the smallest sample eigenvalue, alpha = 1 / (1 + 2 q kappa)); the xi are then rescaled to the trace of
     E. The cleaned correlation is mapped back to a covariance with the sample variances of Ce. Uses only (Ce, N), like
     OAS and nls_shrink; N is the (effective) Wishart degrees of freedom. Ce: (...,d,d).
+    fallback: when that eigenvalue is not below the Marchenko-Pastur lower edge (1 - sqrt q)^2, kappa <= 0 and Algorithm 1
+    does not apply. "null" (default) uses the kappa -> infinity limit, the null (Marchenko-Pastur) correction; "none"
+    applies no correction there. "null" is better when N is the true sample size; "none" is better when N understates
+    it (e.g. 63 daily returns given N = 19..38), where an eigenvalue above the edge signals N rather than a null case.
     g_iw is Eq. (3.41) of the paper: the square root of its discriminant is kappa sqrt(z - l_+) sqrt(z - l_-); the
     factor kappa is missing from the printed Algorithm 1 (checked numerically against a simulated spectrum).
     (pyRMT's optimalShrinkage differs: its Stieltjes transform omits the matrix inverse and keeps the j = i pole.)"""
@@ -254,7 +257,8 @@ def rie_shrink(Ce, N):
     l_p, l_m = ((1 + q) * kappa + 1 + root) / kappa, ((1 + q) * kappa + 1 - root) / kappa
     g_iw = (z * (1 + kappa) - kappa * (1 - q) - kappa * torch.sqrt(z - l_p) * torch.sqrt(z - l_m)) / (z * (z + 2 * q * kappa))
     gamma = (1 + alpha * (lam - 1)) / rie(g_iw)
-    xi = torch.where((gamma > 1) & (lam < 1), gamma * xi, xi)
+    corr = (gamma > 1) & (lam < 1) if fallback == "null" else ok & (gamma > 1) & (lam < 1)
+    xi = torch.where(corr, gamma * xi, xi)
     xi = xi * lam.sum(-1, keepdim=True) / xi.sum(-1, keepdim=True)           # preserve the trace
     C = (U * xi.unsqueeze(-2)) @ U.transpose(-1, -2)
     return C * (sd.unsqueeze(-1) * sd.unsqueeze(-2))
@@ -320,7 +324,8 @@ def daily_t_logscore(Rf, Cs, nu, chunk=64):
 def directional_pit(Cval, N, C_draws, dirs, gen=None):
     """PIT of observed v^T Cval v under the predictive law (draw C, then Wishart(N) noise).
     Cval: (M, d, d). A batch of empirical covariance matrices
-    C_draws: (M,J,d,d) (a plug-in estimate is J=1 repeated).  dirs: (K,d) fixed directions or (M,K,d).
+    C_draws: (M,J,d,d) Posterior draws or single-sample estimator. (a plug-in estimate is J=1 repeated). 
+    dirs: (K,d) fixed directions or (M,K,d).
     Returns pit (M,K), predictive samples of v^T Ce v as (M,K,J)."""
     #Get shape of draws
     M, J, d, _ = C_draws.shape

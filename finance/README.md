@@ -32,7 +32,7 @@ The trained checkpoints (`results/*_ckpt/`) are not needed for this; step 1 rege
 - the checkpoint of each fold maximises the Student-t daily log-score of the fold's validation pairs, which gives
   k = 10 / 4 / 6.
 
-The whole chain, steps 1 to 3, takes about 10 minutes on one A100 GPU (step 1: about 9 minutes).
+The whole chain, steps 1 and 2, takes about 10 minutes on one A100 GPU (step 1: about 9 minutes).
 
 ## 0. Data: `prepare_finance.py`
 
@@ -67,46 +67,50 @@ evaluates it on the test months. It adds this validation curve to `{TAG}_fold{i}
 | `results/{RUN}_results.json` | summary: N, N_forward, number of test cases, min-variance table (`mv`), log-scores, coverage |
 | `results/{RUN}_arrays.npz` | per-test-case arrays: realised variances `var_*`, PITs `pit_*`, log-scores `ll_*` (tempered), `dl_*` (Gaussian daily), `dt_*` (Student-t daily), `nu_hat`, dates and folds |
 
-## 2. OAS / LW / RIE (BBP) with a tuned sample size: `fin_shrink_n_tune.py`
-
-```bash
-python fin_shrink_n_tune.py > ../log-space/logs/fin_shrink_n_tune_selT.log 2>&1   # -> results/{RUN}_shrinkn_tuned.npz
-```
-
-For each fold, this script chooses the sample size n given to OAS, LW-NLS and RIE (BBP) on the validation pairs, then applies it
-to the test cases. Panel (a) of the figure uses OAS with this tuned n as its reference.
-
-## 3. Figure and tables
+## 2. Figure and tables
 
 ```bash
 python fin_paper_fig.py        # figs/fig_finance.png
 python fin_paper_tables.py     # figs/fin_paper_tables.txt (LaTeX: estimators, (a), (b))
 ```
 
-Both scripts only read the files of steps 1–2 (and, for the tables, the data of step 0); nothing is recomputed except
+Both scripts only read the files of step 1 (and, for the tables, the data of step 0); nothing is recomputed except
 bootstrap intervals with a fixed seed.
 
 The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), RIE (BBP), the rotationally invariant
 estimator of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
-(2017) with the inverse-Wishart regularisation) and the IW-ML conjugate posterior. OAS, LW-NLS and RIE (BBP) use the sample
-size n = N = 19, except in panel (a), where OAS, LW-NLS and RIE (BBP) use the tuned n of step 2.
+(2017) with the inverse-Wishart regularisation; when the smallest eigenvalue is above the Marchenko–Pastur edge, a case
+the algorithm does not cover, the null correction is applied, `fallback="null"`) and the IW-ML conjugate posterior.
+
+**Sample size n of the point estimators.** OAS, LW-NLS and RIE (BBP) take the number of observations n behind the
+sample covariance. `fin_exp.py` (`--shrink_n tuned`, the default) chooses it per fold and per estimator on the fold's
+validation pairs: for each n of the grid 14, 19, 25, 30, 38, 50, 63, 80, 100, 126, 200, 400, it builds the
+min-variance portfolio from the estimate at n and keeps the n with the smallest mean log realised variance over the
+next 21 days. The run gets n = 38/30/38 (OAS), 38/38/38 (LW-NLS) and 38/30/30 (RIE (BBP)), and this n is used in every
+panel and table. SC-SI and IW-ML use the model's N = 19 (coverage calibration). `--shrink_n N` gives the point
+estimators n = N instead.
 
 **The figure** has four panels:
-- (a) min-variance portfolio, relative to OAS with tuned n;
+- (a) min-variance portfolio, relative to OAS;
 - (b) 12-month rolling coverage of the 50/80/95% intervals;
 - (c) tempered log-score gain;
 - (d) daily log-score gains, Gaussian and Student-t.
 
 **The tables:**
-- the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`; RIE (BBP) is in
-  all three tables;
+- the estimator table and table (b) use OAS as the reference; RIE (BBP) is in all three tables;
 - table (a) reports coverage overall and by tercile of market volatility, and the three log-score gains over the
   sample covariance.
+
+**Coverage and log-scores of the point estimators.** The sample covariance, OAS, LW-NLS and RIE (BBP) give a single
+matrix, with no uncertainty on C. For them, intervals and log-scores come from the plug-in predictive (the Wishart
+forecast channel at the estimate), which ignores estimation uncertainty; their under-coverage reflects this. SC-SI and
+IW-ML average the forecast channel over their posterior draws. Panel (a) compares all methods on what the point
+estimators are designed for, the risk of the min-variance portfolio.
 
 ## Reproducibility
 
 Every step is seeded. Rerun from scratch on 2026-11-20 (A100, the versions of `../log-space/requirements.txt`), the
 chain above reproduces the paper run bit for bit: the 33 checkpoints of the three folds, the validation curves, the
-result files of steps 1–2, the figure and the tables. `prepare_finance.py` rebuilds `data/ff48_vw_daily.pkl`
+result files of step 1, the figure and the tables. `prepare_finance.py` rebuilds `data/ff48_vw_daily.pkl`
 exactly from the 2026-11-04 `ff48.zip`. On another GPU or with other library versions, floating-point reductions may
 differ slightly, so the results can differ at the level of rounding errors.

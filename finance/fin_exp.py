@@ -37,6 +37,10 @@ ap.add_argument("--neff_scale_fwd", type=float, default=None, help="separate N_e
 ap.add_argument("--nfe_min", type=int, default=None, help="floor on the forward-channel dof N_forward = round(nf * scale); "
                  "default d (full-rank predictive Wishart). Below d the predictive Ce is rank-deficient "
                  "(worst_case_pit_ks then drops logdet/logcond) -- e.g. 3 reproduces the original code")
+ap.add_argument("--shrink_n", default="tuned", choices=["tuned", "N"],
+                help="sample size n given to the point estimators OAS, LW-NLS and RIE (BBP): 'tuned' = chosen per fold and per "
+                     "estimator on the fold's validation pairs (minimum mean log realised min-variance-portfolio variance over "
+                     "SHRINK_NS), 'N' = the model's effective sample size N")
 ap.add_argument("--J", type=int, default=256, help="Number of SC-SI posterior samples for evaluation")
 ap.add_argument("--threads", type=int, default=4)
 ap.add_argument("--folds", default="1995,2005,2015")
@@ -242,6 +246,9 @@ meta_all, fold_all, ll_scores = [], [], {"SCM": [], "OAS shrinkage": [], "LW non
 dl_scores = {k: [] for k in ll_scores}          # per-day log-score of the forward daily returns (nats/day)
 dt_scores = {k: [] for k in ll_scores}          # same, Student-t predictive with covariance C and the fold's nu (nats/day)
 NU_GRID = [2.5, 3, 3.5, 4, 4.5, 5, 5.2, 6, 7, 8, 10, 15, 30, 100]
+SHRINK_NS = [14, 19, 25, 30, 38, 50, 63, 80, 100, 126, 200, 400]  # grid of n for the point estimators (--shrink_n tuned)
+SHRINKERS = {"OAS shrinkage": oas_shrink, "LW nonlinear shrinkage": nls_shrink, "BBP": rie_shrink}
+SHRINK_N = {k: [] for k in SHRINKERS}                                # chosen n per fold
 NU_DEFAULT = 7.0
 NU_HAT, TSEL = {}, {}
 pit_store = {"OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "SCM": [], "BBP": []}
@@ -403,10 +410,21 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     K_si, risk_si = posterior_K(Cal, D_si)
     K_iw, _ = posterior_K(Cal, D_iw)
     idx = torch.arange(len(Cal), device=dev)
+    # sample size n of the point estimators: tuned on the fold's validation pairs (min-variance portfolio criterion) or N
+    n_sh = {}
+    for nm_, f_ in SHRINKERS.items():
+        if args.shrink_n == "N" or Cal_val is None:
+            n_sh[nm_] = N
+        else:
+            vv = {n: float(torch.log(torch.einsum("mi,mij,mj->m", mv_weights(f_(Cal_val, n)), Fwd_val, mv_weights(f_(Cal_val, n)))).mean())
+                  for n in SHRINK_NS}
+            n_sh[nm_] = min(vv, key=vv.get)
+        SHRINK_N[nm_].append(n_sh[nm_])
+    print("    point-estimator sample size n (" + args.shrink_n + "): " + ", ".join(f"{k} {v}" for k, v in n_sh.items()), flush=True)
     est = {
         "SCM": Cal,
-        "OAS shrinkage": oas_shrink(Cal, N),
-        "LW nonlinear shrinkage": nls_shrink(Cal, N),
+        "OAS shrinkage": oas_shrink(Cal, n_sh["OAS shrinkage"]),
+        "LW nonlinear shrinkage": nls_shrink(Cal, n_sh["LW nonlinear shrinkage"]),
         "PCA K=1": fam[:, 1], "PCA K=3": fam[:, 3],
         "PCA K=GD (plug-in)": fam[idx, K_gd.clamp(0, d)],
         "PCA K=Bayes (SC-SI)": fam[idx, K_si],
@@ -414,7 +432,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
         "IW post. mean": D_iw.mean(1),
         "SC-SI post. mean": D_si.mean(1),
         "SC-SI Stein-opt.": torch.linalg.inv(torch.linalg.inv(D_si).mean(1)),
-        "BBP": rie_shrink(Cal, N),                     # BBP: Bun-Bouchaud-Potters rotationally invariant estimator (RIE), n = N
+        "BBP": rie_shrink(Cal, n_sh["BBP"]),           # BBP: Bun-Bouchaud-Potters rotationally invariant estimator (RIE)
     }
     for n_, C_hat in est.items():
         w = mv_weights(C_hat)
@@ -484,7 +502,8 @@ if args.diag_ks:
     print(f"saved results/{TAG}_diag_ks.json"); raise SystemExit
 meta_all = np.concatenate(meta_all); fold_all = np.concatenate(fold_all)
 month_id = meta_all[:, 1]                                 # cases in the same month are dependent -> block bootstrap over months
-results = {"N": N, "scale": scale, "scale_fwd": scale_f, "N_forward": NfE, "calib_table": {str(k): v for k, v in calib_table.items()}, "n_cases": int(len(meta_all))}
+results = {"N": N, "scale": scale, "scale_fwd": scale_f, "N_forward": NfE, "calib_table": {str(k): v for k, v in calib_table.items()}, "n_cases": int(len(meta_all)),
+           "shrink_n": {"rule": args.shrink_n, "grid": SHRINK_NS, **{k: v for k, v in SHRINK_N.items()}}}
 var = {n_: np.concatenate(v["var"]) for n_, v in out_cases.items()}
 stf = {n_: np.concatenate(v["stein_fwd"]) for n_, v in out_cases.items()}
 
