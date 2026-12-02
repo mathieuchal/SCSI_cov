@@ -13,7 +13,7 @@ After step 0, `run_cv.py` runs steps 1–5 for the five folds. For step 2, it re
 ```bash
 python run_cv.py                                        # steps 1-5, all folds
 python run_cv.py --folds 2 3 --stages exp splithalf     # steps 1-2 for some folds only (e.g. one process per GPU)
-python run_cv.py --stages pool figs                     # steps 3-5 only, from the existing per-fold files (no GPU)
+python run_cv.py --stages pool tables figs              # steps 3-5 only, from the existing per-fold files (no GPU)
 ```
 
 `eeg_exp.py` skips training when a fold's checkpoints already exist; `--retrain` forces it. The sections below detail each step.
@@ -103,13 +103,16 @@ python eeg_cv_pool_calib.py --results_prefix eeg_w4_s0_k1.0_e0.65_rvlogscore --s
 
 This pools steps 1 and 2 over the folds. Coverages are averaged with weights equal to the number of test subjects, which is identical to recomputing them on the pooled cases. Log-scores are pooled case by case, with a 95 % CI by bootstrap over subjects.
 
-`results/eeg_w4_s0_k1.0_e0.65_rvlogscore_cv5_splithalf_coverage_ci.json` holds the split-half coverages with subject-bootstrap CIs. It was computed from the per-case PIT values of step 2 (`_splithalf_k{k}_arrays.npz`).
+`results/eeg_w4_s0_k1.0_e0.65_rvlogscore_cv5_splithalf_coverage_ci.json` holds the split-half coverages with subject-bootstrap CIs, and `figs/eeg_paper_tables.txt` the paper's coverage tables. Both are written by `eeg_tables.py`, from the per-case PIT values of step 2 (`_splithalf_k{k}_arrays.npz`):
+
+```bash
+python eeg_tables.py --results_prefix eeg_w4_s0_k1.0_e0.65_rvlogscore --splithalf_prefix eeg_w4_s0_k1.0_e0.65_rv --folds 5
+```
 
 ## 5. Figure: `paper_figs.py`
 
 ```bash
 python paper_figs.py fig_eeg      # -> paper/fig_real/fig_eeg.png
-python figs_classif.py 4          # panel (c) on its own -> paper/fig_real/fig_classif_w4.png
 ```
 
 `fig_eeg` has three panels:
@@ -118,15 +121,6 @@ python figs_classif.py 4          # panel (c) on its own -> paper/fig_real/fig_c
 - (c) selective classification.
 
 It only reads the JSON files of steps 3–4.
-
-Supplementary figures, from the same JSON files:
-
-```bash
-python eeg_figs.py     # -> figs/eeg_w4_s0_k1.0_e0.65_E1_calibration.png, figs/eeg_w4_s0_k1.0_e0.65_E3_decision.png
-```
-
-- **E1**: directional-variance coverage (split-half), log-score gains (split-half and next window) and 80 % coverage of the functionals and of the open-vs-closed distance.
-- **E3**: selective classification curves and the pooled classification NLL.
 
 ## Files
 
@@ -138,6 +132,6 @@ python eeg_figs.py     # -> figs/eeg_w4_s0_k1.0_e0.65_E1_calibration.png, figs/e
 | `toys.py`, `toy_eval.py` | imported by `paper_figs.py` (W1 helpers); not used by the EEG pipeline itself |
 | `plotstyle.py` | matplotlib style |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
-| `figs_classif.py`, `eeg_figs.py` | panel (c) on its own and the supplementary figures E1, E3 (→ `paper/fig_real/`, `figs/`) |
+| `eeg_tables.py` | split-half coverage CIs and the paper's LaTeX tables (coverage, log-score gains, classification) (→ `results/`, `figs/eeg_paper_tables.txt`) |
 
 `paper/` and `figs/` are generated and not versioned.

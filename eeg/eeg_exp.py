@@ -13,7 +13,8 @@ import torch
 
 from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT
 from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
-                      coverage_from_pit, airm_distance, tangent_features, inv_sqrt, bootstrap_ci, worst_case_pit_ks)
+                      coverage_from_pit, airm_distance, tangent_features, inv_sqrt, bootstrap_ci, worst_case_pit_ks,
+                      rie_shrink)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--win", type=int, default=4)
@@ -158,7 +159,9 @@ draws = {
     "IW conjugate (ML-fitted)": iw.sample_posterior(Cal, J, gen=gen),
 }
 plugins = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N),
-            "Nonlinear shrinkage (LW)": nls_shrink(Cal, N)}
+            "Nonlinear shrinkage (LW)": nls_shrink(Cal, N), "RIE (BBP)": rie_shrink(Cal, N)}
+# the RIE (added later) gets its own generator: the other methods keep exactly the random streams they had before
+gen_rie = torch.Generator(device=dev).manual_seed(4242)
 # long-run proxy: run-average of the other windows (excludes the calibration window and the validation window)
 Cref_full = []
 for (s, c, j) in meta:
@@ -184,7 +187,7 @@ for name in list(plugins) + list(draws):
     else:
         Cs = draws[name]
         score = posterior_predictive_logscore(Val, N, Cs)
-    pit, pred, obs = directional_pit(None, Val, N, Cs, dirs, gen=gen)
+    pit, pred, obs = directional_pit(None, Val, N, Cs, dirs, gen=gen_rie if name == "RIE (BBP)" else gen)
     per_case_score[name] = score.cpu().numpy()
     pit_all[name] = pit.cpu().numpy()
     lo, hi = torch.quantile(pred, 0.1, dim=-1), torch.quantile(pred, 0.9, dim=-1)
@@ -223,7 +226,7 @@ def stein(A, C):
 
 
 pt = {"Sample cov.": Cal, "Linear shrinkage (OAS)": plugins["Linear shrinkage (OAS)"],
-      "Nonlinear shrinkage (LW)": plugins["Nonlinear shrinkage (LW)"],
+      "Nonlinear shrinkage (LW)": plugins["Nonlinear shrinkage (LW)"], "RIE (BBP)": plugins["RIE (BBP)"],
       "IW post. mean": draws["IW conjugate (ML-fitted)"].mean(1),
       "SC-SI post. mean": draws["SC-SI (ours)"].mean(1),
       "SC-SI Stein-optimal": torch.linalg.inv(torch.linalg.inv(draws["SC-SI (ours)"]).mean(1))}
@@ -254,6 +257,7 @@ def dist_experiment():
     D["Sample cov."] = airm_distance(Ao, Ac)[:, None].cpu().numpy()
     D["Linear shrinkage (OAS)"] = airm_distance(oas_shrink(Ao, N), oas_shrink(Ac, N)).cpu().numpy()[:, None]
     D["Nonlinear shrinkage (LW)"] = airm_distance(nls_shrink(Ao, N), nls_shrink(Ac, N)).cpu().numpy()[:, None]
+    D["RIE (BBP)"] = airm_distance(rie_shrink(Ao, N), rie_shrink(Ac, N)).cpu().numpy()[:, None]
     # parametric bootstrap around the plug-in (frequentist uncertainty baseline)
     bo = wishart_channel(Ao[:, None].expand(-1, J, -1, -1).contiguous(), N, gen2)
     bc = wishart_channel(Ac[:, None].expand(-1, J, -1, -1).contiguous(), N, gen2)
@@ -314,6 +318,7 @@ def bma(lr, draws):
 prob = {"SCM -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(te_C)))[:, 1],
         "OAS -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(oas_shrink(te_C, N))))[:, 1],
         "NLS -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(nls_shrink(te_C, N))))[:, 1],
+        "BBP -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(rie_shrink(te_C, N))))[:, 1],
         "SCM-trained LR, posterior-averaged (ours)": bma(lrA, te_draws),
         "Posterior-trained LR, posterior-averaged (ours)": bma(lrB, te_draws)}
 

@@ -10,7 +10,7 @@ import numpy as np, torch
 
 from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT, safe_eigvalsh
 from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
-                      coverage_from_pit, airm_distance, bootstrap_ci)
+                      coverage_from_pit, airm_distance, bootstrap_ci, rie_shrink)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("tag", nargs="?", default="eeg_w4_s0_k1.0_e1.0")
@@ -64,7 +64,11 @@ Cal, Val, meta = torch.stack(cal), torch.stack(val), np.array(meta)
 subj = meta[:, 0]
 D_si = model.sample_posterior(Cal, J, gen=gen)
 D_iw = iw.sample_posterior(Cal, J, gen=gen)
-plug = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N), "Nonlinear shrinkage (LW)": nls_shrink(Cal, N)}
+plug = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N), "Nonlinear shrinkage (LW)": nls_shrink(Cal, N),
+        "RIE (BBP)": rie_shrink(Cal, N)}
+# the RIE (added later) gets its own generator: the other methods keep exactly the random streams they had before
+gen_rie = torch.Generator(device=dev).manual_seed(2424)
+G = lambda name: gen_rie if name == "RIE (BBP)" else gen
 post = {"IW conjugate (ML-fitted)": D_iw, "SC-SI (ours)": D_si}
 allm = {**{k: v[:, None].expand(-1, J, -1, -1) for k, v in plug.items()}, **post}
 
@@ -78,7 +82,7 @@ PIT_SAVE = {}                                                                   
 sc = {}
 for name, Cs in allm.items():
     sc[name] = (wishart_logscore(Val, N, plug[name]) if name in plug else posterior_predictive_logscore(Val, N, Cs)).cpu().numpy()
-    pit, _, _ = directional_pit(None, Val, N, Cs, dirs, gen=gen)
+    pit, _, _ = directional_pit(None, Val, N, Cs, dirs, gen=G(name))
     PIT_SAVE[f"dir|{name}"] = pit.cpu().numpy()                                  # (cases, directions), for per-case coverage CIs
     res["dir_cov"][name] = coverage_from_pit(pit)
     p = pit.cpu().numpy()
@@ -108,7 +112,7 @@ for fn, f in FUN.items():
     obs = f(Val)
     res["functional"][fn] = {}
     for name, Cs in allm.items():
-        Ce_pred = wishart_channel(Cs.reshape(-1, d, d), N, gen).reshape(Cs.shape)
+        Ce_pred = wishart_channel(Cs.reshape(-1, d, d), N, G(name)).reshape(Cs.shape)
         pred = f(Ce_pred)
         pit = ((pred < obs[:, None]).to(DT).mean(1) + 0.5 * (pred == obs[:, None]).to(DT).mean(1)).cpu().numpy()
         PIT_SAVE[f"fun|{fn}|{name}"] = pit                                         # (cases,)
@@ -133,12 +137,13 @@ def draws_for(A, kind):
     if kind == "Sample cov.": return A[:, None].expand(-1, J, -1, -1)
     if kind == "Linear shrinkage (OAS)": return oas_shrink(A, N)[:, None].expand(-1, J, -1, -1)
     if kind == "Nonlinear shrinkage (LW)": return nls_shrink(A, N)[:, None].expand(-1, J, -1, -1)
+    if kind == "RIE (BBP)": return rie_shrink(A, N)[:, None].expand(-1, J, -1, -1)
     if kind == "IW conjugate (ML-fitted)": return iw.sample_posterior(A, J, gen=gen)
     return model.sample_posterior(A, J, gen=gen)
 print("\nopen-vs-closed Riemannian distance: posterior predictive of the held-out half")
 for name in allm:
     Co, Cc = draws_for(Ao, name), draws_for(Ac, name)
-    po = wishart_channel(Co.reshape(-1, d, d), N, gen).reshape(Co.shape); pc = wishart_channel(Cc.reshape(-1, d, d), N, gen).reshape(Cc.shape)
+    po = wishart_channel(Co.reshape(-1, d, d), N, G(name)).reshape(Co.shape); pc = wishart_channel(Cc.reshape(-1, d, d), N, G(name)).reshape(Cc.shape)
     pred = airm_distance(po, pc)
     pit = ((pred < obs[:, None]).to(DT).mean(1) + 0.5 * (pred == obs[:, None]).to(DT).mean(1))
     PIT_SAVE[f"dist|{name}"] = pit.cpu().numpy()                                  # (rows,) one per (subject, epoch, half)

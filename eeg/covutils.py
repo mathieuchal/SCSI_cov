@@ -132,6 +132,53 @@ def nls_shrink(Ce, N):
     dt = lam / ((math.pi * c * lam * f) ** 2 + (1.0 - c - math.pi * c * lam * Hf) ** 2)
     return (U * dt.unsqueeze(-2)) @ U.transpose(-1, -2)
 
+def rie_shrink(Ce, N):
+    """Rotationally invariant estimator (RIE) of Bun, Bouchaud & Potters, "Cleaning large correlation matrices: tools
+    from random matrix theory", Physics Reports 666 (2017), Algorithm 1 (Sec. 8.1.2): the empirical optimal RIE (6.26)
+    with the inverse-Wishart regularization of the small eigenvalues and trace preservation.
+
+    Applied to the sample correlation matrix E of Ce (q = d / N), keeping its eigenvectors; for each eigenvalue l_i,
+        z_i = l_i - i / sqrt(d),   g_i = sum_{j != i} 1 / (z_i - l_j) / (d - 1)    (the pole at l_i itself is left out),
+        xi_i = l_i / |1 - q + q z_i g_i|^2;
+    if l_i < 1, xi_i is multiplied by Gamma_i = (1 + alpha (l_i - 1)) / rie(z_i, q, g_iw(z_i)) when Gamma_i > 1, where
+    g_iw is the Stieltjes transform of the sample spectrum of an inverse-Wishart population (kappa calibrated so that its
+    lower edge is the smallest sample eigenvalue, alpha = 1 / (1 + 2 q kappa); kappa -> infinity, the Marchenko-Pastur
+    null case, when that eigenvalue is not below the Marchenko-Pastur edge); the xi are then rescaled to the trace of
+    E. The cleaned correlation is mapped back to a covariance with the sample variances of Ce. Uses only (Ce, N), like
+    OAS and nls_shrink; N is the (effective) Wishart degrees of freedom. Ce: (...,d,d).
+    g_iw is Eq. (3.41) of the paper: the square root of its discriminant is kappa sqrt(z - l_+) sqrt(z - l_-); the
+    factor kappa is missing from the printed Algorithm 1 (checked numerically against a simulated spectrum).
+    (pyRMT's optimalShrinkage differs: its Stieltjes transform omits the matrix inverse and keeps the j = i pole.)"""
+    d = Ce.shape[-1]
+    q = d / float(N)
+    if q >= 1.0:
+        raise ValueError("RIE implemented for N > d")
+    sd = torch.sqrt(torch.diagonal(Ce, dim1=-2, dim2=-1))
+    E = Ce / (sd.unsqueeze(-1) * sd.unsqueeze(-2))                          # sample correlation
+    lam, U = torch.linalg.eigh(E)                                            # ascending
+    lam = lam.clamp_min(1e-12 * lam[..., -1:])
+    c = torch.complex128
+    z = lam.to(c) - 1j / math.sqrt(d)                                        # (...,d)
+    inv = 1.0 / (z.unsqueeze(-1) - lam.unsqueeze(-2).to(c))                  # [i,j] = 1 / (z_i - l_j)
+    inv = inv * (1 - torch.eye(d, dtype=lam.dtype, device=lam.device)).to(c) # j != i
+    rie = lambda g: lam / (1 - q + q * z * g).abs() ** 2                     # Re z_i = l_i
+    xi = rie(inv.sum(-1) / (d - 1))
+    # inverse-Wishart regularization of the small eigenvalues
+    l_min = lam[..., :1]
+    den = (1 - q - l_min) ** 2 - 4 * q * l_min
+    ok = den > 0                                     # l_min below the Marchenko-Pastur lower edge; else (not covered by
+    kappa = torch.where(ok, 2 * l_min / den.where(ok, torch.ones_like(den)),        # Algorithm 1) the kappa -> inf limit,
+                        torch.full_like(den, 1e8))                                  # i.e. the null (Marchenko-Pastur) case
+    alpha = 1 / (1 + 2 * q * kappa)
+    root = torch.sqrt((2 * kappa + 1) * (2 * q * kappa + 1))
+    l_p, l_m = ((1 + q) * kappa + 1 + root) / kappa, ((1 + q) * kappa + 1 - root) / kappa
+    g_iw = (z * (1 + kappa) - kappa * (1 - q) - kappa * torch.sqrt(z - l_p) * torch.sqrt(z - l_m)) / (z * (z + 2 * q * kappa))
+    gamma = (1 + alpha * (lam - 1)) / rie(g_iw)
+    xi = torch.where((gamma > 1) & (lam < 1), gamma * xi, xi)
+    xi = xi * lam.sum(-1, keepdim=True) / xi.sum(-1, keepdim=True)           # preserve the trace
+    C = (U * xi.unsqueeze(-2)) @ U.transpose(-1, -2)
+    return C * (sd.unsqueeze(-1) * sd.unsqueeze(-2))
+
 
 # ----------------------------------------------------------------------------------------------- #
 # predictive scoring

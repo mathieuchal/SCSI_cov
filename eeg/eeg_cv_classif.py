@@ -20,7 +20,7 @@ ap.add_argument("--folds", type=int, default=5, help="number of CV folds K")
 args = ap.parse_args()
 B, K = args.prefix, args.folds
 OURS = "Posterior-trained LR, posterior-averaged (ours)"
-BASE = ["SCM -> LR (plug-in)", "OAS -> LR (plug-in)", "NLS -> LR (plug-in)"]
+BASE = ["SCM -> LR (plug-in)", "OAS -> LR (plug-in)", "NLS -> LR (plug-in)", "BBP -> LR (plug-in)"]   # BBP last: the bootstrap streams of the others are unchanged
 
 P, Y, S, FO, KB = [], [], [], [], []
 for f in range(K):
@@ -34,7 +34,7 @@ subs = np.unique(S); by = {s: np.where(S == s)[0] for s in subs}
 print(f"folds={K}, checkpoints selected per fold: {KB}; subjects={len(subs)}, windows={len(Y)} ({len(Y)//len(subs)} per subject), all subjects tested once: {len(subs) == len(set(S))}")
 
 M = {n: i for i, n in enumerate(names)}
-short = {"SCM -> LR (plug-in)": "sample cov.", "OAS -> LR (plug-in)": "OAS", "NLS -> LR (plug-in)": "LW-NLS",
+short = {"SCM -> LR (plug-in)": "sample cov.", "OAS -> LR (plug-in)": "OAS", "NLS -> LR (plug-in)": "LW-NLS", "BBP -> LR (plug-in)": "BBP-RIE",
          "SCM-trained LR, posterior-averaged (ours)": "SC-SI (SCM-trained LR)", OURS: "SC-SI"}
 
 
