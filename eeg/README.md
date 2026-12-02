@@ -109,7 +109,6 @@ This pools steps 1 and 2 over the folds. Coverages are averaged with weights equ
 
 ```bash
 python paper_figs.py fig_eeg      # -> paper/fig_real/fig_eeg.png
-python figs_classif.py 4          # panel (c) on its own -> paper/fig_real/fig_classif_w4.png
 ```
 
 `fig_eeg` has three panels:
@@ -118,15 +117,6 @@ python figs_classif.py 4          # panel (c) on its own -> paper/fig_real/fig_c
 - (c) selective classification.
 
 It only reads the JSON files of steps 3–4.
-
-Supplementary figures, from the same JSON files:
-
-```bash
-python eeg_figs.py     # -> figs/eeg_w4_s0_k1.0_e0.65_E1_calibration.png, figs/eeg_w4_s0_k1.0_e0.65_E3_decision.png
-```
-
-- **E1**: directional-variance coverage (split-half), log-score gains (split-half and next window) and 80 % coverage of the functionals and of the open-vs-closed distance.
-- **E3**: selective classification curves and the pooled classification NLL.
 
 ## Files
 
@@ -138,6 +128,5 @@ python eeg_figs.py     # -> figs/eeg_w4_s0_k1.0_e0.65_E1_calibration.png, figs/e
 | `toys.py`, `toy_eval.py` | imported by `paper_figs.py` (W1 helpers); not used by the EEG pipeline itself |
 | `plotstyle.py` | matplotlib style |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
-| `figs_classif.py`, `eeg_figs.py` | panel (c) on its own and the supplementary figures E1, E3 (→ `paper/fig_real/`, `figs/`) |
 
 `paper/` and `figs/` are generated and not versioned.

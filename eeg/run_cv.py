@@ -5,7 +5,7 @@ Stages (in this order; --stages picks a subset):
              selection on the validation subjects, next-window evaluation and classification on the test subjects
   splithalf  eeg_exp2.py per fold, at the checkpoint selected by `exp` (read from {tag}_results.json, key kbest)
   pool       eeg_cv_classif.py and eeg_cv_pool_calib.py: pools the held-out folds (needs all five folds)
-  figs       paper_figs.py fig_eeg, figs_classif.py 4, eeg_figs.py
+  figs       paper_figs.py fig_eeg
 
 Usage (from eeg/):
   python run_cv.py                                  # everything (GPU for exp and splithalf)
@@ -60,5 +60,3 @@ if "pool" in a.stages:
 
 if "figs" in a.stages:
     run("paper_figs.py", "fig_eeg")
-    run("figs_classif.py", 4)
-    run("eeg_figs.py")
