@@ -13,6 +13,7 @@ forecast origin (no look-ahead), terciles over the test months. 95% CI: month-bl
 highest gain).
 
 Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore), data/ff48_vw_daily.pkl.
+Also writes results/{RUN}_vol_terciles.csv: per test case, the trailing 63-day market volatility and its tercile.
 
     python fin_paper_tables.py
 """
@@ -26,6 +27,7 @@ from covutils import bootstrap_ci
 RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"
 RES = os.path.join(HERE, "results")
 OUT = os.path.join(HERE, "figs", "fin_paper_tables.txt")
+VOL_OUT = os.path.join(RES, f"{RUN}_vol_terciles.csv")
 ci = lambda lo, hi, dg: rf"{{\scriptsize$[{lo:.{dg}f},\,{hi:.{dg}f}]$}}"
 bf = lambda s, b: rf"$\mathbf{{{s}}}$" if b else f"${s}$"
 
@@ -90,6 +92,15 @@ if __name__ == "__main__":
     vol = np.array([np.sqrt(np.mean(ew[e - 62:e + 1] ** 2) * 252) for e in ue])
     q1, q2 = np.quantile(vol, [1 / 3, 2 / 3])
     reg = ((vol > q1).astype(int) + (vol > q2).astype(int))[np.searchsorted(ue, end)]
+    # per-case market volatility and tercile, exported so that the terciles can be redone without the data
+    pd.DataFrame({"case": np.arange(len(end)), "fold": z["fold"], "window_end": z["dates"].astype("datetime64[D]")[end],
+                  "vol63": vol[np.searchsorted(ue, end)], "vol_tercile": reg}).to_csv(VOL_OUT, index=False, float_format="%.6f")
+    with open(VOL_OUT) as fh:
+        body = fh.read()
+    with open(VOL_OUT, "w") as fh:
+        fh.write(f"# trailing 63-day annualised volatility (%) of the equal-weight portfolio of all industries at each case's\n"
+                 f"# window end (no look-ahead); terciles over the distinct window ends: thresholds {q1:.4f} / {q2:.4f};\n"
+                 f"# vol_tercile 0 = low, 1 = mid, 2 = high. Written by fin_paper_tables.py.\n" + body)
     nu = "/".join(f"{float(v):g}" for v in z["nu_hat"])
     head = (f"% run {RUN}: N={res['N']}, N_forward={res['N_forward']}, {res['n_cases']} test cases; OAS/LW with n=N;\n"
             f"% volatility terciles {q1:.1f}% / {q2:.1f}%; Student-t nu per fold {nu}; month-block bootstrap 95% CI")

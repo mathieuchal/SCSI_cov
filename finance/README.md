@@ -96,6 +96,9 @@ bootstrap intervals with a fixed seed.
 - the estimator table and table (b) use OAS with n = N = 19 as the reference, as stored by `fin_exp.py`;
 - table (a) reports coverage overall and by tercile of market volatility, and the three log-score gains over the
   sample covariance.
+- `fin_paper_tables.py` also writes `results/{RUN}_vol_terciles.csv`: for each test case, the trailing 63-day
+  annualised volatility of the equal-weight portfolio of all industries at the forecast origin and its tercile (the
+  terciles of tables (a) and (b)), so that they can be redone without the data.
 
 ## Reproducibility
 
