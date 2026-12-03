@@ -77,6 +77,20 @@ python fin_paper_tables.py     # figs/fin_paper_tables.txt (LaTeX: estimators, (
 Both scripts only read the files of step 1 (and, for the tables, the data of step 0); nothing is recomputed except
 bootstrap intervals with a fixed seed.
 
+### Log-scores with many posterior draws (J = 2e5)
+
+The paper's scores use J = 256 posterior draws per case for SC-SI and IW-ML. `fin_val_scores.py` recomputes the three
+log-scores (Student-t and Gaussian daily, tempered) with J = 2e5 draws, on the validation pairs (checkpoint
+selection) or on the test cases, for SC-SI, IW-ML and the point estimators (which do not depend on J):
+
+```bash
+python fin_val_scores.py --ks "0:8,10,12;1:2,4,6;2:4,6,8" --iwml --point    # results_validation_J200000/ (~25 min per checkpoint)
+python fin_val_scores.py --split test --ks "0:10;1:4;2:4" --iwml --point    # results_test_J200000/ (~5 h, per-case .npz)
+python fin_logscore_table_J200000.py                                         # figs/fin_logscore_table_J200000.txt
+```
+
+At J = 2e5 the best validation checkpoints are 10/4/4 (the paper's J = 256 picked 10/4/6; fold 2 is a near tie).
+
 The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), RIE (BBP), the rotationally invariant
 estimator of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
 (2017) with the inverse-Wishart regularisation; when the smallest eigenvalue is above the Marchenko–Pastur edge, a case

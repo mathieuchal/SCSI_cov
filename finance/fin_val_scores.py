@@ -25,6 +25,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--J", type=int, default=200000, help="posterior draws per validation pair")
 ap.add_argument("--block", type=int, default=2048, help="draws per pair per block")
 ap.add_argument("--folds", default="0,1,2")
+ap.add_argument("--split", default="validation", choices=["validation", "test"],
+                help="score the fold's 264 validation pairs, or its test cases (per-case values saved in a .npz)")
 ap.add_argument("--point", action="store_true", help="also score the point estimators (sample covariance, OAS, LW-NLS, "
                 "RIE (BBP)), OAS/LW-NLS/BBP at the n of fin_exp.py's --shrink_n tuned, stored as 'point'")
 ap.add_argument("--iwml", action="store_true", help="also score the IW-ML baseline (fitted on the fold's training windows "
@@ -38,6 +40,7 @@ g = {"__name__": "fin_val_scores", "__file__": os.path.join(HERE, "fin_exp.py")}
 exec(compile(src[:src.index("rng = np.random.default_rng(args.seed)")], "fin_exp.py", "exec"), g)
 args, R, d, NW, NF, T, dev, TAG, S_ = (g[k] for k in ("args", "R", "d", "NW", "NF", "T", "dev", "TAG", "S_"))
 first_idx, fold_val_pairs, DT, train_tasks, IWPrior = g["first_idx"], g["fold_val_pairs"], g["DT"], g["train_tasks"], g["IWPrior"]
+test_paths, make_cases = g["test_paths"], g["make_cases"]
 SCSI, SCSIConfig, make_drift, oas_shrink, daily_t_logscore = (g[k] for k in ("SCSI", "SCSIConfig", "make_drift", "oas_shrink",
                                                                                "daily_t_logscore"))
 nls_shrink, rie_shrink, mv_weights = g["nls_shrink"], g["rie_shrink"], g["mv_weights"]
@@ -45,7 +48,7 @@ SHRINK_NS = [14, 19, 25, 30, 38, 50, 63, 80, 100, 126, 200, 400]                
 N = max(int(round(NW * args.neff_scale)), d + 2)
 NfE = max(int(round(NF * args.neff_scale)), d if args.nfe_min is None else args.nfe_min)
 NU_GRID = [2.5, 3, 3.5, 4, 4.5, 5, 5.2, 6, 7, 8, 10, 15, 30, 100]                 # as fin_exp.py
-OUT = os.path.join(HERE, f"results_validation_J{my.J}")
+OUT = os.path.join(HERE, f"results_{my.split}_J{my.J}")
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -83,9 +86,27 @@ def score(draw, Cal_val, Rf_val, Fwd_val, nu):
             done += b
     lJ = math.log(my.J)
     t_pp, g_pp, w_pp = ((At - lJ).mean(-1), (Ag - lJ).mean(-1), Aw - lJ)           # per pair
+    return summarise(t_pp, g_pp, w_pp)
+
+
+def summarise(t_pp, g_pp, w_pp):
+    """means and between-pair se of the per-pair scores; the per-pair values are kept under '_pp' (saved in the .npz)"""
     se = lambda x: float(x.std() / math.sqrt(len(x)))
     return {"tscore": float(t_pp.mean()), "tscore_se": se(t_pp), "gscore": float(g_pp.mean()), "gscore_se": se(g_pp),
-            "tempered": float(w_pp.mean()), "tempered_se": se(w_pp)}
+            "tempered": float(w_pp.mean()), "tempered_se": se(w_pp),
+            "_pp": {"t": t_pp.cpu().numpy(), "g": g_pp.cpu().numpy(), "w": w_pp.cpu().numpy()}}
+
+
+def save(res, path, arrays):
+    """JSON without the per-pair values; per-pair values of every method into the .npz (test split)"""
+    items = list(res.get("scores", {}).items()) + ([("iw_ml", res["iw_ml"])] if "iw_ml" in res else []) + list(res.get("point", {}).items())
+    for nm, e in items:
+        if "_pp" in e:
+            for sc, v in e.pop("_pp").items():
+                arrays[f"{'scsi_k' + nm if nm.isdigit() else nm.replace(' ', '_')}_{sc}"] = v
+    json.dump(res, open(path, "w"), indent=1)
+    if my.split == "test":
+        np.savez(path.replace(".json", ".npz"), **arrays)
 
 
 fy = [int(y) for y in args.folds.split(",")]
@@ -100,15 +121,27 @@ for fi in [int(f) for f in my.folds.split(",")]:
     Rf_val = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, b_val[b]] for b, e in meta_val]), dtype=DT, device=dev)
     oas_val = oas_shrink(Cal_val, N)[:, None]
     nu = max(NU_GRID, key=lambda v: float(daily_t_logscore(Rf_val, oas_val, v).mean()))
+    # evaluation set: the validation pairs, or the fold's test cases (RNG consumed exactly as fin_exp.py)
+    frng = np.random.default_rng(args.seed + 10 * fi)
+    Ce_tr = train_tasks(val_start, frng)                                            # the fold's training windows
+    if my.split == "test":
+        te_end = min(first_idx(y1), T)
+        baskets, ends = test_paths(tr_end, te_end, frng)
+        E_cal, E_fwd, E_meta = make_cases(baskets, ends)
+        E_rf = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, baskets[b]] for b, e in E_meta]), dtype=DT, device=dev)
+    else:
+        E_cal, E_fwd, E_meta, E_rf = Cal_val, Fwd_val, meta_val, Rf_val
     ck_dir = f"results/{TAG}_fold{fi}_ckpt"
     ks = sorted(int(f[1:-3]) for f in os.listdir(ck_dir) if f.endswith(".pt"))
     want = dict(x.split(":") for x in my.ks.split(";")).get(str(fi), "") if ":" in my.ks else my.ks
     ks = ks if want == "all" else [k for k in ks if str(k) in want.split(",")]
-    path = os.path.join(OUT, f"{TAG}_fold{fi}_val_J{my.J}.json")
-    res = json.load(open(path)) if os.path.exists(path) else {"fold": fi, "J": my.J, "nu": nu, "n_pairs": len(Cal_val),
-                                                             "N": N, "N_forward": NfE, "scores": {}}
+    path = os.path.join(OUT, f"{TAG}_fold{fi}_{'val' if my.split == 'validation' else 'test'}_J{my.J}.json")
+    res = json.load(open(path)) if os.path.exists(path) else {"fold": fi, "split": my.split, "J": my.J, "nu": nu,
+                                                             "n_pairs": len(E_cal), "N": N, "N_forward": NfE, "scores": {}}
+    npz = path.replace(".json", ".npz")
+    arrays = dict(np.load(npz)) if os.path.exists(npz) else {"meta": np.asarray(E_meta)}
     stored = json.load(open(f"results/{TAG}_fold{fi}_val.json")).get(f"tscore_nu{nu:g}", {})
-    print(f"=== fold {fi}: {len(Cal_val)} validation pairs, nu = {nu}, checkpoints {ks}, J = {my.J}", flush=True)
+    print(f"=== fold {fi}: {len(E_cal)} {my.split} pairs, nu = {nu}, checkpoints {ks}, J = {my.J}", flush=True)
     cfg = SCSIConfig(N=N, d=d, kappa=1.0, n_outer=args.n_outer, steps_first=args.steps_first, steps_outer=args.steps_outer,
                      seed=args.seed + fi, init="deconv", log_prior_inflate=1.5, threads=args.threads, n_recon=6,
                      device=str(dev), hidden=args.hidden, depth=args.depth, activation=args.activation,
@@ -122,46 +155,43 @@ for fi in [int(f) for f in my.folds.split(",")]:
         model.ema_net = make_drift("mlp", S_.p, zk["mu"], zk["sd"], hidden=zk.get("hidden", args.hidden),
                                    depth=zk.get("depth", args.depth), activation=zk.get("activation", args.activation)).to(dev)
         model.ema_net.load_state_dict(zk["state"]); model.ema_net.eval()
-        res["scores"][str(k)] = score(lambda b, gen: model.sample_posterior(Cal_val, b, gen=gen).to(dev),
-                                      Cal_val, Rf_val, Fwd_val, nu) | {"tscore_J256_stored": stored.get(str(k)), "sec": time.time() - t0}
-
-        json.dump(res, open(path, "w"), indent=1)
+        res["scores"][str(k)] = score(lambda b, gen: model.sample_posterior(E_cal, b, gen=gen).to(dev),
+                                      E_cal, E_rf, E_fwd, nu) | {"sec": time.time() - t0}
+        if my.split == "validation":
+            res["scores"][str(k)]["tscore_J256_stored"] = stored.get(str(k))
+        save(res, path, arrays)
         e = res["scores"][str(k)]
-        print(f"  k={k:2d}  tscore {e['tscore']:.4f} (J=256 stored {stored.get(str(k), float('nan')):.4f})  gscore "
+        print(f"  k={k:2d}  tscore {e['tscore']:.4f} (J=256 stored, validation {stored.get(str(k), float('nan')):.4f})  gscore "
               f"{e['gscore']:.4f}  tempered {e['tempered']:.3f}  ({e['sec']:.0f}s)", flush=True)
     if my.iwml and "iw_ml" not in res:
         t0 = time.time()
-        Ce_tr = train_tasks(val_start, np.random.default_rng(args.seed + 10 * fi))      # the fold's training windows
         iw = IWPrior(Ce_tr, N, iters=600)
-        res["iw_ml"] = score(lambda b, gen: iw.sample_posterior(Cal_val, b, gen=gen), Cal_val, Rf_val, Fwd_val, nu) | {"sec": time.time() - t0}
-        json.dump(res, open(path, "w"), indent=1)
+        res["iw_ml"] = score(lambda b, gen: iw.sample_posterior(E_cal, b, gen=gen), E_cal, E_rf, E_fwd, nu) | {"sec": time.time() - t0}
+        save(res, path, arrays)
         e = res["iw_ml"]
         print(f"  IW-ML  tscore {e['tscore']:.4f}  gscore {e['gscore']:.4f}  tempered {e['tempered']:.3f}  ({e['sec']:.0f}s)", flush=True)
     if my.point and "point" not in res:
         res["point"] = {}
         for nm, f in (("SCM", None), ("OAS shrinkage", oas_shrink), ("LW nonlinear shrinkage", nls_shrink), ("BBP", rie_shrink)):
             if f is None:
-                C, n = Cal_val, None
+                C, n = E_cal, None
             else:                                   # n as fin_exp.py --shrink_n tuned: min mean log min-variance variance
                 vv = {m: float(torch.log(torch.einsum("mi,mij,mj->m", mv_weights(f(Cal_val, m)), Fwd_val,
                                                       mv_weights(f(Cal_val, m)))).mean()) for m in SHRINK_NS}
-                n = min(vv, key=vv.get); C = f(Cal_val, n)
+                n = min(vv, key=vv.get); C = f(E_cal, n)                         # n tuned on validation, applied to E
             with torch.no_grad():                   # a point estimate: one matrix, the score does not depend on J
-                lt, lg, lw = block_scores(C[:, None], Rf_val, Fwd_val, nu)
-            t_pp, g_pp, w_pp = lt[:, 0].mean(-1), lg[:, 0].mean(-1), lw[:, 0]
-            se = lambda x: float(x.std() / math.sqrt(len(x)))
-            res["point"][nm] = {"n": n, "tscore": float(t_pp.mean()), "tscore_se": se(t_pp), "gscore": float(g_pp.mean()),
-                                "gscore_se": se(g_pp), "tempered": float(w_pp.mean()), "tempered_se": se(w_pp)}
+                lt, lg, lw = block_scores(C[:, None], E_rf, E_fwd, nu)
+            res["point"][nm] = {"n": n} | summarise(lt[:, 0].mean(-1), lg[:, 0].mean(-1), lw[:, 0])
             e = res["point"][nm]
             print(f"  {nm:24s} n={n}  tscore {e['tscore']:.4f}  gscore {e['gscore']:.4f}  tempered {e['tempered']:.3f}", flush=True)
-        json.dump(res, open(path, "w"), indent=1)
-    if not ks:
+        save(res, path, arrays)
+    if not ks or my.split == "test":
         continue
     sc = {int(k): v for k, v in res["scores"].items()}
     sel = {m: max(sc, key=lambda k: sc[k][m]) for m in ("tscore", "gscore", "tempered")}
     sel["tscore_J256_stored"] = max(stored, key=stored.get) if stored else None
     res["selected"] = {m: (int(v) if v is not None else None) for m, v in sel.items()}
-    json.dump(res, open(path, "w"), indent=1)
+    save(res, path, arrays)
     summary[str(fi)] = res["selected"]
     print(f"  fold {fi} selected k: {res['selected']}", flush=True)
 if summary:
