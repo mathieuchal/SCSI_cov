@@ -57,7 +57,7 @@ done
 **Evaluation on the test subjects**, at the selected checkpoint (next-window protocol: predict the next window of the same run):
 - predictive log-score, with the gain over the sample covariance (95 % CI by bootstrap over subjects);
 - coverage at 50 / 80 / 95 %;
-- eyes-open/closed classification. A logistic regression on tangent-space features is trained on 4 posterior draws per training window; the test probability is the mean of its probabilities over 64 posterior draws.
+- eyes-open/closed classification. A logistic regression on tangent-space features is trained on 4 posterior draws per training window; the test probability is the mean of its probabilities over 64 posterior draws. The same protocol is applied to the IW-ML posterior (with its own random generator, so the SC-SI numbers do not depend on it), as well as the SCM-trained regression averaged over the posterior draws.
 
 Baselines: sample covariance, OAS, nonlinear shrinkage (LW-NLS), and the inverse-Wishart conjugate prior fitted by marginal likelihood.
 

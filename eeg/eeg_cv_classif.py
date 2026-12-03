@@ -20,7 +20,8 @@ ap.add_argument("--folds", type=int, default=5, help="number of CV folds K")
 args = ap.parse_args()
 B, K = args.prefix, args.folds
 OURS = "Posterior-trained LR, posterior-averaged (ours)"
-BASE = ["SCM -> LR (plug-in)", "OAS -> LR (plug-in)", "NLS -> LR (plug-in)", "BBP -> LR (plug-in)"]   # BBP last: the bootstrap streams of the others are unchanged
+BASE = ["SCM -> LR (plug-in)", "OAS -> LR (plug-in)", "NLS -> LR (plug-in)", "BBP -> LR (plug-in)",
+        "IW: SCM-trained LR, posterior-averaged", "IW: posterior-trained LR, posterior-averaged"]   # added methods last: the bootstrap streams of the others are unchanged
 
 P, Y, S, FO, KB = [], [], [], [], []
 for f in range(K):
@@ -35,7 +36,8 @@ print(f"folds={K}, checkpoints selected per fold: {KB}; subjects={len(subs)}, wi
 
 M = {n: i for i, n in enumerate(names)}
 short = {"SCM -> LR (plug-in)": "sample cov.", "OAS -> LR (plug-in)": "OAS", "NLS -> LR (plug-in)": "LW-NLS", "BBP -> LR (plug-in)": "BBP-RIE",
-         "SCM-trained LR, posterior-averaged (ours)": "SC-SI (SCM-trained LR)", OURS: "SC-SI"}
+         "SCM-trained LR, posterior-averaged (ours)": "SC-SI (SCM-trained LR)", OURS: "SC-SI",
+         "IW: SCM-trained LR, posterior-averaged": "IW-ML (SCM-trained LR)", "IW: posterior-trained LR, posterior-averaged": "IW-ML"}
 
 
 def acc(p, idx, frac=1.0):

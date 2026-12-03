@@ -166,7 +166,7 @@ T.append("\n".join([
 # ------------------------------------------------------------------ classification (panel (c) of fig_eeg)
 cl = json.load(open(f"results/{RP}_cv{K}_wide_classification.json")); P, D = cl["pooled"], cl["methods"]
 CT = {"sample cov.": "Sample cov.", "OAS": "OAS", "LW-NLS": "LW-NLS", "BBP-RIE": "BBP-RIE",
-      "SC-SI (SCM-trained LR)": r"SC-SI, SCM-trained LR", "SC-SI": "SC-SI (ours)"}
+      "IW-ML (SCM-trained LR)": "IW-ML, SCM-trained LR", "IW-ML": "IW-ML", "SC-SI (SCM-trained LR)": r"SC-SI, SCM-trained LR", "SC-SI": "SC-SI (ours)"}
 CM = [m for m in CT if m in P]
 best = {k: (max if k.startswith("acc") else min)(CM, key=lambda m: P[m][k]) for k in ("acc", "acc80", "acc50", "nll", "ece")}
 cell = lambda m, k: (rf"\textbf{{{f3(P[m][k])}}}" if best[k] == m else f3(P[m][k]))
@@ -177,7 +177,7 @@ def diff(m):
 rows = [f"{CT[m]:22s} & " + " & ".join(cell(m, k) for k in ("acc", "acc80", "acc50", "nll", "ece")) + f" & {diff(m)}" + r" \\" for m in CM]
 T.append("\n".join([
     f"% Eyes open vs closed, logistic regression on tangent features; {K}-fold CV pooled over {cl['n_subjects']} subjects ({cl['n_windows']} windows).",
-    f"% Source: results/{RP}_cv{K}_wide_classification.json (eeg_cv_classif.py); same numbers as panel (c) of fig_eeg",
+    f"% Source: results/{RP}_cv{K}_wide_classification.json (eeg_cv_classif.py); panel (c) of fig_eeg plots the same numbers, without the IW-ML rows",
     r"\begin{table}[t]", r"\centering",
     r"\caption{Eyes-open vs eyes-closed classification (EEG, five subject-disjoint folds, " + f"{cl['n_subjects']}" + r" subjects). Accuracy on all windows and on the 80\% and 50\%",
     r"most confident; negative log-likelihood and expected calibration error. Right: SC-SI minus baseline, 95\% subject-level cluster-bootstrap intervals,",

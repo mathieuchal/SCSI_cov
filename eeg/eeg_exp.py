@@ -321,6 +321,14 @@ prob = {"SCM -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(te_C)))[
         "BBP -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(rie_shrink(te_C, N))))[:, 1],
         "SCM-trained LR, posterior-averaged (ours)": bma(lrA, te_draws),
         "Posterior-trained LR, posterior-averaged (ours)": bma(lrB, te_draws)}
+# IW-ML baseline, same protocol (64 test draws, LR trained on SCMs or on 4 draws per training window); own generator, so the
+# SC-SI draws above and every number computed before are unchanged
+gen4 = torch.Generator(device=dev).manual_seed(5)
+iw_te_draws = iw.sample_posterior(te_C, Jc, gen=gen4)
+iw_tr_draws = iw.sample_posterior(tr_C, 4, gen=gen4)
+lrB_iw = fit_lr(feats(iw_tr_draws.reshape(-1, d, d)), np.repeat(tr_y, 4))
+prob["IW: SCM-trained LR, posterior-averaged"] = bma(lrA, iw_te_draws)
+prob["IW: posterior-trained LR, posterior-averaged"] = bma(lrB_iw, iw_te_draws)
 
 
 def ece(p, y, bins=10):
