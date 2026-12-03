@@ -51,9 +51,10 @@ def table(agg, rows=ROWS):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     paths.add_data_arg(ap)
+    ap.add_argument("--no_hetero", action="store_true", help="leave out the heteroskedastic toy")
     a = ap.parse_args()
     R, out_dir = paths.res_dir(a.data), paths.figs_dir(a.data)
-    rows = [(n, paths.toy_name(paths.base(t), a.data)) for n, t in ROWS]
+    rows = [(n, paths.toy_name(paths.base(t), a.data)) for n, t in ROWS if not (a.no_hetero and t == "hetero_d8_inf")]
     rows = [(n, t) for n, t in rows if os.path.exists(f"{R}/{t}_W1.json")]
     os.makedirs(out_dir, exist_ok=True)
     for agg in ("mean", "median"):

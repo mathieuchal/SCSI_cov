@@ -4,3 +4,5 @@
 # run logs (the folder itself is kept)
 logs/*
 !logs/.gitkeep
+# virtual environment
+.venv

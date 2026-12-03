@@ -1,0 +1,74 @@
+{
+ "fold": 1,
+ "J": 200000,
+ "nu": 5.2,
+ "n_pairs": 264,
+ "N": 19,
+ "N_forward": 6,
+ "scores": {
+  "4": {
+   "tscore": -16.005419715281896,
+   "tscore_se": 0.21251408152899348,
+   "gscore": -16.340967687949114,
+   "gscore_se": 0.21212558585430255,
+   "tempered": -35.072586578862726,
+   "tempered_se": 1.3376479909230292,
+   "tscore_J256_stored": -16.016515695967566,
+   "sec": 1479.9917261600494
+  }
+ },
+ "selected": {
+  "tscore": 4,
+  "gscore": 6,
+  "tempered": 6,
+  "tscore_J256_stored": 4
+ },
+ "note": "only the checkpoint with the best Student-t validation log-score at this J is kept; the two closest rivals were computed too",
+ "iw_ml": {
+  "tscore": -16.14817380913058,
+  "tscore_se": 0.2115496794551219,
+  "gscore": -16.446349593759155,
+  "gscore_se": 0.20731897722672057,
+  "tempered": -36.76429789014529,
+  "tempered_se": 1.4758785185596384,
+  "sec": 8.3508141040802
+ },
+ "point": {
+  "SCM": {
+   "n": null,
+   "tscore": -16.52042308953662,
+   "tscore_se": 0.21929907413524236,
+   "gscore": -17.2695772586758,
+   "gscore_se": 0.2923789723591356,
+   "tempered": -37.45388916131837,
+   "tempered_se": 1.7542738341548136
+  },
+  "OAS shrinkage": {
+   "n": 30,
+   "tscore": -16.115880610883977,
+   "tscore_se": 0.21459612470034445,
+   "gscore": -16.690497773736872,
+   "gscore_se": 0.24239384897658606,
+   "tempered": -33.9794122516848,
+   "tempered_se": 1.4543630938595167
+  },
+  "LW nonlinear shrinkage": {
+   "n": 38,
+   "tscore": -16.140037556517008,
+   "tscore_se": 0.2155557878972934,
+   "gscore": -16.70385736972497,
+   "gscore_se": 0.2517407029029564,
+   "tempered": -34.059569827613416,
+   "tempered_se": 1.5104442174177388
+  },
+  "BBP": {
+   "n": 30,
+   "tscore": -16.295941825522615,
+   "tscore_se": 0.21780346938900427,
+   "gscore": -16.967311602131375,
+   "gscore_se": 0.2551292246853268,
+   "tempered": -35.64029522205181,
+   "tempered_se": 1.5307753481119608
+  }
+ }
+}

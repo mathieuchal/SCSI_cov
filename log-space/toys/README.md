@@ -145,7 +145,7 @@ Nothing is recomputed in step 4: steps 1–3 produce every number, except the sp
 
 ## Finite data: the M=5000 runs
 
-`toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains six of them, all but AR(1), in about 35 min to 1 h each on one GPU.
+`toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains all seven, in about 35 min to 1 h 30 each on one GPU.
 
 They go through steps 1 to 4 with `--data M5000`. Two points differ from M=inf:
 - `best_k` is chosen by `toy_logscore_scsi.py` (step 2), as the argmax of the log-score trajectory, so step 2 must run before `toy_W1_scsi.py` (step 3);

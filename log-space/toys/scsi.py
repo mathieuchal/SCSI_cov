@@ -391,11 +391,12 @@ class SCSI:
             Ye = S.encode(Ce_cur, cfg.eps0)
             #Fit an initial prior
             self._fit_init_prior(Ye)
-            # normalisation stats for the network (fixed for the whole run)
+            # normalisation stats for the network (fixed for the whole run, not updated by EMA during training)
             mu = Ye.mean(0)
             sd = Ye.std(0).clamp_min(1e-3)
             #Define neural network
             self.net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
+            self.net.train()
             self.ema_net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
             self.ema_net.load_state_dict(self.net.state_dict())
             self.ema_net.eval()

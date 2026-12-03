@@ -1,0 +1,14 @@
+{
+ "0": {
+  "best_tscore_J200000": 10,
+  "selected_J256_paper": 10
+ },
+ "1": {
+  "best_tscore_J200000": 4,
+  "selected_J256_paper": 4
+ },
+ "2": {
+  "best_tscore_J200000": 4,
+  "selected_J256_paper": 6
+ }
+}
