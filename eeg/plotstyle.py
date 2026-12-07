@@ -7,8 +7,6 @@ GRID, SURFACE = "#e5e5e5", "#ffffff"
 BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8985"
 YELLOW = "#eda100"      # slot 4; keep it away from orange in grouped bars (documented confusable pair)
 MAGENTA = "#e87ba4"     # slot 5 (next in the fixed order): the RIE of Bun-Bouchaud-Potters
-COL = {"Nonlinear shrinkage (LW)": YELLOW, "RIE (BBP)": MAGENTA, "LW nonlinear shrinkage": YELLOW, "SC-SI (ours)": BLUE, "IW conjugate (ML-fitted)": ORANGE, "Linear shrinkage (OAS)": AQUA, "Sample cov.": GRAY,
-       "SC-SI": BLUE, "IW": ORANGE, "OAS shrinkage": AQUA, "SCM": GRAY}
 
 
 def setup():

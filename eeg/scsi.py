@@ -125,18 +125,6 @@ def wishart_channel(C: torch.Tensor, N: int, gen: torch.Generator | None = None)
     return X @ X.transpose(-1, -2) / N
 
 
-def empirical_cov(X: torch.Tensor) -> torch.Tensor:
-    """X: (..., d, N) raw samples -> (1/N) X X^T (zero-mean convention of eq. 1)."""
-    X = X.to(DT)
-    return X @ X.transpose(-1, -2) / X.shape[-1]
-
-
-# --------------------------------------------------------------------------- #
-# drift network
-# --------------------------------------------------------------------------- #
-_ACTS = {"silu": nn.SiLU, "relu": nn.ReLU, "gelu": nn.GELU, "tanh": nn.Tanh}
-
-
 # --------------------------------------------------------------------------- #
 # main learner
 # --------------------------------------------------------------------------- #
@@ -164,7 +152,7 @@ class SCSIConfig:
     threads: int = 4
     init: str = "raw"          # 'raw' | 'deconv'
     device: str = "cpu"         # 'cpu' | 'cuda' | 'cuda:N'
-    activation: str = "silu"    # 'silu' | 'relu' | 'gelu' | 'tanh' (see scsi._ACTS)
+    activation: str = "silu"    # 'silu' | 'relu' | 'gelu' | 'tanh' (see model.ACTIVATIONS)
     arch: str = "mlp"           # 'mlp' (Drift) | 'resnet' | 'transformer' | 'structured' (see model.make_drift)
     verbose: bool = True
 
@@ -299,7 +287,6 @@ class SCSI:
         """Ce_obs: (M,d,d) recorded empirical covariances; moved to self.device automatically."""
         cfg, S = self.cfg, self.S
         Ce_obs = Ce_obs.to(DT).to(self.device)
-        M = Ce_obs.shape[0]
         Ye = S.encode(Ce_obs, cfg.eps0)
         self._fit_init_prior(Ye)
         # normalisation stats for the network (fixed for the whole run)
@@ -336,19 +323,3 @@ class SCSI:
         self.hist.append(dict(k=k, loss=loss, sec=dt))
         if self.cfg.verbose:
             print(f"  [SCSI] outer {k}: loss={loss:.4f}  ({dt:.0f}s)  {note}", flush=True)
-
-    # ---- supervised control: train on true (C, Ce) pairs, for diagnostics only ---- #
-    def fit_supervised(self, C_true_sampler, Ce_ref: torch.Tensor, steps: int | None = None):
-        cfg, S = self.cfg, self.S
-        Ce_ref = Ce_ref.to(DT).to(self.device)
-        Ye = S.encode(Ce_ref, cfg.eps0)
-        mu, sd = Ye.mean(0), Ye.std(0).clamp_min(1e-3)
-        self.net = self.make_net(mu, sd)
-        self.ema_net = self.make_net(mu, sd)
-        self.ema_net.load_state_dict(self.net.state_dict())
-        for q in self.ema_net.parameters():
-            q.requires_grad_(False)
-        Cp = C_true_sampler(cfg.pool_init).to(self.device)
-        loss, dt = self._fit(self._pool_sampler((S.encode(Cp), Cp)), steps or cfg.steps_first, cfg.lr, cfg.lr_end)
-        self._log(0, loss, dt, note="supervised")
-        return self
