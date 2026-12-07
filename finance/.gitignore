@@ -1,0 +1,8 @@
+# regenerated: data parsed from ff48.zip by prepare_finance.py, trained checkpoints (fin_exp.py)
+data/
+48_Industry_Portfolios_Daily.csv
+results/*_ckpt/
+__pycache__/
+# evaluation at the PIT-KS checkpoints (first fin_exp.py command), not used by the paper
+results/*_o30_results.json
+results/*_o30_arrays.npz

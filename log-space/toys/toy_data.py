@@ -1,6 +1,6 @@
 """The data of the evaluation scripts, drawn from seeded generators -- the single place where they are defined, so that
-the log-score scripts (toy_logscore_oracle.py, toy_logscore_scsi.py), the W1 scripts (toy_W1_oracle.py, toy_W1_scsi.py)
-and toy_dt_study.py all score the same pairs or test tasks and fit the same IW-ML baseline.
+the log-score scripts (toy_logscore_oracle.py, toy_logscore_scsi.py) and the W1 scripts (toy_W1_oracle.py, toy_W1_scsi.py)
+all score the same pairs or test tasks and fit the same IW-ML baseline.
 
 Test tasks of W1: make_testset, 128 (C, Ce) from Generator(777).
 

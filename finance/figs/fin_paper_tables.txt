@@ -1,0 +1,58 @@
+% run fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT: N=19, N_forward=6, 3016 test cases; OAS/LW/RIE (BBP) with n tuned on validation (38/30/38, 38/38/38, 38/30/30);
+% volatility terciles 12.2% / 16.4%; Student-t nu per fold 7/5.2/5.2; month-block bootstrap 95% CI;
+% SC-SI checkpoints 10/4/4; SC-SI and IW-ML log-scores with J = 2e5 posterior draws per case (coverage, posterior means: the first 256)
+
+% --- estimators (min-variance portfolio)
+
+\begin{tabular}{@{}lcc@{}}
+    \toprule
+    Estimator & ann.\ vol.\ (\%) & log ratio to OAS $\downarrow$ \\
+    \midrule
+    OAS & 14.19 & $0$ \\
+    Sample cov. & 14.84 & $+0.107$ {\scriptsize$[0.093,\,0.123]$} \\
+    LW-NLS & 14.26 & $+0.018$ {\scriptsize$[0.012,\,0.025]$} \\
+    RIE (BBP) & 14.11 & $-0.017$ {\scriptsize$[-0.023,\,-0.010]$} \\
+    \midrule
+    IW-ML posterior mean & 14.38 & $+0.016$ {\scriptsize$[0.009,\,0.024]$} \\
+    \scsi{} posterior mean & 14.12 & $\mathbf{-0.020}$ {\scriptsize$[-0.027,\,-0.012]$} \\
+    \scsi{} Stein-optimal & 14.20 & $-0.018$ {\scriptsize$[-0.027,\,-0.010]$} \\
+    \midrule
+    PCA, $K{=}1$ & 16.07 & $+0.245$ {\scriptsize$[0.226,\,0.264]$} \\
+    PCA, $K{=}3$ & 14.96 & $+0.105$ {\scriptsize$[0.093,\,0.119]$} \\
+    PCA, Gavish--Donoho $K$ & 15.20 & $+0.141$ {\scriptsize$[0.127,\,0.159]$} \\
+    PCA, Bayes $K$ (IW-ML) & 15.02 & $+0.130$ {\scriptsize$[0.116,\,0.146]$} \\
+    PCA, Bayes $K$ (\scsi{}) & 14.95 & $+0.101$ {\scriptsize$[0.088,\,0.117]$} \\
+    \bottomrule
+\end{tabular}
+
+% --- (a) calibration and scores
+
+\begin{tabular}{@{}lccccccc@{}}
+    \toprule
+     & overall & \multicolumn{3}{c}{80\% by volatility tercile} & \multicolumn{3}{c}{log-score gain vs.\ sample cov.\ $\uparrow$} \\
+    \cmidrule(lr){3-5}\cmidrule(lr){6-8}
+    (a) Method & 50/80/95 & low & mid & high & tempered & Gaussian & Student-$t$ \\
+    \midrule
+    Sample cov. & 0.48/0.77/0.91 & 0.76 & 0.81 & 0.75 & $0$ & $0$ & $0$ \\
+    OAS & 0.49/0.78/0.91 & 0.78 & 0.81 & 0.74 & $\mathbf{+4.6}$ {\scriptsize$[3.6,\,6.0]$} & $+0.77$ {\scriptsize$[0.61,\,1.00]$} & $+0.39$ {\scriptsize$[0.36,\,0.42]$} \\
+    LW-NLS & 0.48/0.78/0.92 & 0.79 & 0.82 & 0.73 & $+4.6$ {\scriptsize$[3.9,\,5.6]$} & $+0.77$ {\scriptsize$[0.65,\,0.94]$} & $+0.39$ {\scriptsize$[0.36,\,0.41]$} \\
+    RIE (BBP) & 0.48/0.77/0.90 & 0.75 & \textbf{0.80} & 0.74 & $+4.0$ {\scriptsize$[3.0,\,5.2]$} & $+0.66$ {\scriptsize$[0.50,\,0.87]$} & $+0.30$ {\scriptsize$[0.27,\,0.33]$} \\
+    IW-ML & 0.50/0.81/0.94 & \textbf{0.81} & 0.82 & \textbf{0.79} & $+1.8$ {\scriptsize$[0.6,\,3.3]$} & $+1.08$ {\scriptsize$[0.81,\,1.45]$} & $+0.32$ {\scriptsize$[0.28,\,0.35]$} \\
+    \scsi{} & 0.53/0.82/0.94 & 0.84 & 0.85 & 0.79 & $+4.2$ {\scriptsize$[2.9,\,5.9]$} & $\mathbf{+1.28}$ {\scriptsize$[1.01,\,1.65]$} & $\mathbf{+0.50}$ {\scriptsize$[0.46,\,0.53]$} \\
+    \bottomrule
+\end{tabular}
+
+% --- (b) log ratio to OAS by volatility tercile
+
+\begin{tabular}{@{}lccc@{}}
+    \toprule
+    (b) Estimator & low vol. & mid vol. & high vol. \\
+    \midrule
+    \scsi{} posterior mean & $-0.014$ {\scriptsize$[-0.025,\,-0.003]$} & $-0.014$ {\scriptsize$[-0.027,\,0.001]$} & $-0.032$ {\scriptsize$[-0.044,\,-0.021]$} \\
+    \scsi{} Stein-optimal & $-0.008$ {\scriptsize$[-0.020,\,0.004]$} & $-0.012$ {\scriptsize$[-0.028,\,0.004]$} & $\mathbf{-0.034}$ {\scriptsize$[-0.051,\,-0.018]$} \\
+    IW-ML posterior mean & $+0.033$ {\scriptsize$[0.022,\,0.044]$} & $+0.008$ {\scriptsize$[-0.007,\,0.023]$} & $+0.008$ {\scriptsize$[-0.005,\,0.022]$} \\
+    LW-NLS & $+0.005$ {\scriptsize$[-0.002,\,0.012]$} & $+0.017$ {\scriptsize$[0.006,\,0.028]$} & $+0.032$ {\scriptsize$[0.019,\,0.047]$} \\
+    RIE (BBP) & $\mathbf{-0.028}$ {\scriptsize$[-0.038,\,-0.018]$} & $\mathbf{-0.016}$ {\scriptsize$[-0.029,\,-0.002]$} & $-0.006$ {\scriptsize$[-0.018,\,0.006]$} \\
+    Sample cov. & $+0.060$ {\scriptsize$[0.038,\,0.082]$} & $+0.111$ {\scriptsize$[0.088,\,0.135]$} & $+0.151$ {\scriptsize$[0.124,\,0.180]$} \\
+    \bottomrule
+\end{tabular}

@@ -30,7 +30,7 @@ Each setting is defined in one place:
 |---|---|
 | `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID` |
 | `toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
-| `toy_train.py` | training (SC-SI, self-consistent EM) |
+| `toy_train.py`, `train_inf.sh`, `train_M5000.sh` | training (SC-SI, self-consistent EM) |
 | `toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
 | `logscore.py`, `w1.py` | the scoring of each method (oracle, IW-ML, SC-SI), with its sampling seeds |
 | `runs.py` | loading a checkpoint, listing the checkpoints of a run |
@@ -50,17 +50,23 @@ Each setting is defined in one place:
 ## 1. Train: `toy_train.py`
 
 ```bash
+bash train_inf.sh       # the seven M=inf runs, every stage, one run at a time (DRY=1: print the commands only)
+```
+
+`train_inf.sh` runs, for each toy, the commands below. For one toy:
+
+```bash
 T=factor_d8_inf; TAG=mlp_w512_d4; R=results/toys_M=-1
 python toy_train.py --toy $T --tag $TAG > ../logs/${T}_${TAG}_train.log 2>&1                     # stage 1: k=0..700, cosine outer lr
 python toy_train.py --toy $T --tag $TAG --n_outer 1000 --resume $R/${T}_${TAG}_k700.pt \
        > ../logs/${T}_${TAG}_train_k700-1000.log 2>&1                                             # stage 2: constant lr 5e-5
 ```
 
-The M=5000 runs are trained by `bash train_M5000.sh` (one stage, see below).
-
 Add `--hidden 1024` for `iso_diag_d8_inf`, and `--arch resnet --hidden 1024` for `ar1_d8_inf`, which has a third stage: `--n_outer 2000 --resume $R/${T}_${TAG}_k1000.pt`. On `--resume`, the architecture is read from the checkpoint.
 
-The run is fully seeded. The weights, the normalisation, the three generator states and the outer-lr schedule are stored in every checkpoint. A rerun with the same commands reproduces the checkpoints bit for bit. With finite data, `--resume` redraws the same fixed training ensemble as the original run.
+The M=5000 runs are trained by `bash train_M5000.sh` (one stage, see below).
+
+The run is fully seeded. The weights, the normalisation, the three generator states and the outer-lr schedule are stored in every checkpoint. A rerun with the same commands reproduces the checkpoints bit for bit on the same hardware and software versions (`requirements.txt`). On another GPU or with other library versions, floating-point reductions may differ slightly, so the checkpoints and the numbers derived from them can differ at the level of rounding errors. With finite data, `--resume` redraws the same fixed training ensemble as the original run.
 
 | file | content |
 |---|---|
@@ -139,30 +145,10 @@ Nothing is recomputed in step 4: steps 1–3 produce every number, except the sp
 
 ## Finite data: the M=5000 runs
 
-`toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains six of them, all but AR(1), in about 35 min to 1 h each on one GPU.
+`toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains all seven, in about 35 min to 1 h 30 each on one GPU.
 
 They go through steps 1 to 4 with `--data M5000`. Two points differ from M=inf:
 - `best_k` is chosen by `toy_logscore_scsi.py` (step 2), as the argmax of the log-score trajectory, so step 2 must run before `toy_W1_scsi.py` (step 3);
 - by default, both trajectories cover every checkpoint (`--ks all`), not the grid.
 
 The log-score trajectory of the versioned M=5000 runs was computed at a reduced budget, J=2·10⁵ (`toy_logscore_oracle.py --data M5000 --roles select --J 200000` and `toy_logscore_scsi.py --data M5000 --J 200000 --no_report`). The value at `best_k` is at J=2·10⁶ (`toy_logscore_oracle.py --data M5000 --roles report` and `toy_logscore_scsi.py --data M5000 --ks best`). Results and remarks: `M5000_W1_bestk.txt`.
-
-## Effect of the SDE time step: `toy_dt_study.py`
-
-The sampler integrates the Föllmer SDE by Euler–Maruyama on t ∈ [0, 1] with Δt = 1/`n_steps`. Every production result uses 64 steps (`SCSIConfig.n_sde_steps`). `toy_dt_study.py` re-evaluates the M=inf runs at their `best_k` with other step counts, at evaluation only, with the protocols of steps 2 and 3.
-
-```bash
-python toy_dt_study.py --n_steps 32,128     # six toys (all but hetero), about 40 min on one GPU
-# -> results/toys_M=-1/{toy}_dt.json and figs/toy_dt_table.txt   (--table_only: rebuild the table from the JSON files)
-```
-
-With `--n_steps 64`, it reproduces the production values exactly, so the table's Δt = 1/64 rows are read from `{toy}_logscore.json` and `{toy}_W1.json`. For each toy and Δt, the table gives:
-- **Gap to the oracle**: oracle − SC-SI.
-- **Difference with 1/64**: SC-SI at Δt − SC-SI at 1/64. The oracle cancels in this difference.
-- **W1**: the average over the six statistics, median and mean over the test tasks.
-
-Both log-score columns are paired over the 10 validation pairs, as mean ± se.
-
-**Result**: every difference with 1/64 lies within one standard error, except iso-diag and AR(1) at 1/128. Those two are at about 2 se, but only 0.005 and 0.002 nat. The W1 values move by 0.001 to 0.005. Δt = 1/64 is converged.
-
-On the two IW toys, the log-score estimator is noisy: the importance ESS is 3 to 12 on some pairs, even with J=2·10⁶. A change of seed alone, at fixed Δt, gives paired differences of ± 0.17.
