@@ -41,7 +41,11 @@ ap.add_argument("--shrink_n", default="tuned", choices=["tuned", "N"],
                 help="sample size n given to the point estimators OAS, LW-NLS and RIE (BBP): 'tuned' = chosen per fold and per "
                      "estimator on the fold's validation pairs (minimum mean log realised min-variance-portfolio variance over "
                      "SHRINK_NS), 'N' = the model's effective sample size N")
-ap.add_argument("--J", type=int, default=256, help="Number of SC-SI posterior samples for evaluation")
+ap.add_argument("--J", type=int, default=200000,
+                help="posterior draws per test case for the SC-SI and IW-ML log-scores, drawn in blocks of --block")
+ap.add_argument("--J_draws", type=int, default=256,
+                help="the first J_draws of these draws are kept for coverage, posterior means and the Bayes K")
+ap.add_argument("--block", type=int, default=1024, help="posterior draws per case per block")
 ap.add_argument("--threads", type=int, default=4)
 ap.add_argument("--folds", default="1995,2005,2015")
 ap.add_argument("--seed", type=int, default=0)
@@ -74,7 +78,8 @@ ap.add_argument("--no_select", action="store_true",
 args = ap.parse_args()
 torch.set_num_threads(args.threads)
 dev = torch.device(args.device)
-d, NW, NF, J = args.d, args.nw, args.nf, args.J
+d, NW, NF, J, J_DRAWS = args.d, args.nw, args.nf, args.J, args.J_draws
+assert J >= J_DRAWS
 TAG = f"fin_d{d}_nw{NW}_s{args.seed}{args.tag}"
 FORCE = None if args.force_ks is None else [int(x) for x in args.force_ks.split(",")]
 OUT = TAG + ("" if FORCE is None else "_ks" + "-".join(map(str, FORCE))) + {"ks": "", "logscore": "_selLS", "tscore": "_selT"}[args.select]       # result files; checkpoints/val curves stay under TAG
@@ -220,6 +225,41 @@ def calibrate_neff(rng):
             best = sc
     return best, table
 
+def block_scores(Cs, Rf, Fwd, nu, NfE):
+    """per case and per draw, log-densities of a block of draws Cs (M,B,d,d): Student-t and Gaussian daily (M,B,T), and
+    the tempered (N_forward) Wishart log-score of the forward window (M,B), with the constants of covutils'
+    daily_t_logscore, daily_return_logscore and posterior_predictive_logscore"""
+    L = torch.linalg.cholesky(Cs)
+    z = torch.linalg.solve_triangular(L, Rf.unsqueeze(1).expand(-1, Cs.shape[1], -1, -1).transpose(-1, -2), upper=False)
+    maha = (z ** 2).sum(-2)
+    logdet = 2 * torch.log(torch.diagonal(L, dim1=-2, dim2=-1)).sum(-1)
+    sc = (nu - 2.0) / nu
+    const_t = math.lgamma((nu + d) / 2) - math.lgamma(nu / 2) - 0.5 * d * math.log(nu * math.pi) - 0.5 * d * math.log(sc)
+    lt = const_t - 0.5 * logdet.unsqueeze(-1) - 0.5 * (nu + d) * torch.log1p(maha / sc / nu)
+    lg = -0.5 * (maha + logdet.unsqueeze(-1) + d * math.log(2 * math.pi))
+    lw = -NfE / 2 * (torch.einsum("mbij,mji->mb", torch.cholesky_inverse(L), Fwd) + logdet)
+    return lt, lg, lw
+
+
+def posterior_scores(draw, Rf, Fwd, nu, NfE, J, keep, block, seed=1):
+    """J posterior draws per case from draw(b, gen) -> (M,b,d,d), in blocks (generator seeded once): per-case log-scores
+    (tempered, Gaussian daily, Student-t daily; log of the mean over the J draws) and the first `keep` draws"""
+    gen = torch.Generator(device=dev).manual_seed(seed)
+    A, kept, done = None, [], 0
+    with torch.no_grad():
+        while done < J:
+            b = min(block, J - done)
+            Cs = draw(b, gen)
+            if done < keep:
+                kept.append(Cs[:, :keep - done])
+            lt, lg, lw = block_scores(Cs, Rf, Fwd, nu, NfE)
+            a = (torch.logsumexp(lw, 1), torch.logsumexp(lg, 1), torch.logsumexp(lt, 1))
+            A = a if A is None else tuple(torch.logaddexp(x, y) for x, y in zip(A, a))
+            done += b
+    lJ = math.log(J)
+    return (A[0] - lJ, (A[1] - lJ).mean(-1), (A[2] - lJ).mean(-1)), torch.cat(kept, 1)
+
+
 rng = np.random.default_rng(args.seed)
 if args.neff_scale is None:
     print("calibrating N_eff scale on validation fold (train <1985, val 1985-1994) with the IW proxy ...")
@@ -250,7 +290,7 @@ SHRINK_NS = [14, 19, 25, 30, 38, 50, 63, 80, 100, 126, 200, 400]  # grid of n fo
 SHRINKERS = {"OAS shrinkage": oas_shrink, "LW nonlinear shrinkage": nls_shrink, "BBP": rie_shrink}
 SHRINK_N = {k: [] for k in SHRINKERS}                                # chosen n per fold
 NU_DEFAULT = 7.0
-NU_HAT, TSEL = {}, {}
+NU_HAT, TSEL, KSEL = {}, {}, []
 pit_store = {"OAS shrinkage": [], "LW nonlinear shrinkage": [], "IW": [], "SC-SI": [], "SCM": [], "BBP": []}
 risk_store = []
 fac_store = {k: [] for k in ('pm_post', 'pm_plug', 'nm_mean', 'nm_sd')}    # per-case posterior of the number of meaningful factors
@@ -373,6 +413,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
             kbest = max(TSEL[fi], key=TSEL[fi].get) if fi in TSEL else max(CK)
         else:
             kbest = min(val_wc, key=val_wc.get) if val_wc else max(CK)
+    KSEL.append(int(kbest))
     zck = torch.load(f"{ck_dir}/k{kbest}.pt", map_location="cpu")
     # rebuild the drift from the checkpoint's own normalisation (mu, sd), as toy_eval.load_scsi does: Drift.out_scale
     # is derived from sd at construction and is not a buffer, so it must come from the training-time sd
@@ -398,9 +439,12 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     else:
         print(f"    no in-fold validation data available; using last outer iteration {kbest}", flush=True)
     iw = IWPrior(Ce_tr, N, iters=600)
-    g = torch.Generator(device=dev).manual_seed(100 + fi)
-    D_si = model.sample_posterior(Cal, J, gen=g).to(dev)
-    D_iw = iw.sample_posterior(Cal, J, gen=g)
+    # J posterior draws per case in blocks: the log-scores use all of them, the rest of the evaluation the first J_DRAWS
+    Rf = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, baskets[b]] for b, e in meta]), dtype=DT, device=dev)
+    S_si, D_si = posterior_scores(lambda b, gen: model.sample_posterior(Cal, b, gen=gen).to(dev), Rf, Fwd, NU_HAT[fi], NfE,
+                                  J, J_DRAWS, args.block)
+    S_iw, D_iw = posterior_scores(lambda b, gen: iw.sample_posterior(Cal, b, gen=gen), Rf, Fwd, NU_HAT[fi], NfE,
+                                  J, J_DRAWS, args.block)
     print(f"    sampling done ({time.time()-t0:.0f}s total)", flush=True)
 
     # ---- estimators ------------------------------------------------------------------------- #
@@ -446,21 +490,20 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     ll_scores["OAS shrinkage"].append(wishart_logscore(Fwd, NfE, est["OAS shrinkage"]).cpu().numpy())
     ll_scores["LW nonlinear shrinkage"].append(wishart_logscore(Fwd, NfE, est["LW nonlinear shrinkage"]).cpu().numpy())
     ll_scores["BBP"].append(wishart_logscore(Fwd, NfE, est["BBP"]).cpu().numpy())
-    ll_scores["IW"].append(posterior_predictive_logscore(Fwd, NfE, D_iw).cpu().numpy())
-    ll_scores["SC-SI"].append(posterior_predictive_logscore(Fwd, NfE, D_si).cpu().numpy())
     # per-day predictive log-score of the forward daily return vectors (Lebesgue density of observed data, no N_forward)
-    Rf = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, baskets[b]] for b, e in meta]), dtype=DT, device=dev)
-    for nm, Cs in (("SC-SI", D_si), ("IW", D_iw), ("SCM", Cal[:, None]), ("OAS shrinkage", est["OAS shrinkage"][:, None]),
+    for nm, (l_w, l_g, l_t) in (("SC-SI", S_si), ("IW", S_iw)):          # posteriors: all J draws
+        ll_scores[nm].append(l_w.cpu().numpy()); dl_scores[nm].append(l_g.cpu().numpy()); dt_scores[nm].append(l_t.cpu().numpy())
+    for nm, Cs in (("SCM", Cal[:, None]), ("OAS shrinkage", est["OAS shrinkage"][:, None]),
                    ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None]), ("BBP", est["BBP"][:, None])):
         dl_scores[nm].append(daily_return_logscore(Rf, Cs).cpu().numpy())
         dt_scores[nm].append(daily_t_logscore(Rf, Cs, NU_HAT[fi]).cpu().numpy())
     # calibration of forward directional variances (assets + equal-weight)
     ew = torch.ones(1, d, dtype=DT, device=dev) / math.sqrt(d)
     dirs = torch.cat([torch.eye(d, dtype=DT, device=dev), ew], 0)
-    for nm, Cs in (("SC-SI", D_si), ("IW", D_iw), ("SCM", Cal[:, None].expand(-1, J, -1, -1)),
-                   ("OAS shrinkage", est["OAS shrinkage"][:, None].expand(-1, J, -1, -1)),
-                   ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None].expand(-1, J, -1, -1)),
-                   ("BBP", est["BBP"][:, None].expand(-1, J, -1, -1))):
+    for nm, Cs in (("SC-SI", D_si), ("IW", D_iw), ("SCM", Cal[:, None].expand(-1, J_DRAWS, -1, -1)),
+                   ("OAS shrinkage", est["OAS shrinkage"][:, None].expand(-1, J_DRAWS, -1, -1)),
+                   ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None].expand(-1, J_DRAWS, -1, -1)),
+                   ("BBP", est["BBP"][:, None].expand(-1, J_DRAWS, -1, -1))):
         pit, _, _ = directional_pit(Fwd, NfE, Cs, dirs, gen=torch.Generator(device=dev).manual_seed(9))
         pit_store[nm].append(pit.cpu().numpy())
 
@@ -502,7 +545,7 @@ if args.diag_ks:
     print(f"saved results/{TAG}_diag_ks.json"); raise SystemExit
 meta_all = np.concatenate(meta_all); fold_all = np.concatenate(fold_all)
 month_id = meta_all[:, 1]                                 # cases in the same month are dependent -> block bootstrap over months
-results = {"N": N, "scale": scale, "scale_fwd": scale_f, "N_forward": NfE, "calib_table": {str(k): v for k, v in calib_table.items()}, "n_cases": int(len(meta_all)),
+results = {"posterior_draws": {"J_logscore": J, "J_draws": J_DRAWS, "SC-SI_checkpoints": KSEL}, "N": N, "scale": scale, "scale_fwd": scale_f, "N_forward": NfE, "calib_table": {str(k): v for k, v in calib_table.items()}, "n_cases": int(len(meta_all)),
            "shrink_n": {"rule": args.shrink_n, "grid": SHRINK_NS, **{k: v for k, v in SHRINK_N.items()}}}
 var = {n_: np.concatenate(v["var"]) for n_, v in out_cases.items()}
 stf = {n_: np.concatenate(v["stein_fwd"]) for n_, v in out_cases.items()}

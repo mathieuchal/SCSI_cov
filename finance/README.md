@@ -32,7 +32,12 @@ The trained checkpoints (`results/*_ckpt/`) are not needed for this; step 1 rege
 - the checkpoint of each fold maximises the Student-t daily log-score of the fold's validation pairs, which gives
   k = 10 / 4 / 6.
 
-The whole chain, steps 1 and 2, takes about 10 minutes on one A100 GPU (step 1: about 9 minutes).
+The versioned `_selT` files were produced before the block sampling: their coverage and min-variance results use 256
+draws (checkpoints 10/4/6), their SC-SI and IW-ML log-scores J = 2e5 draws (checkpoints 10/4/4, fold 2 being a near
+tie at validation). Rerunning step 1 gives slightly different values for the former.
+
+The whole chain takes about 5 h on one A100 GPU, almost all of it the J = 2e5 posterior draws of the test evaluation
+(training: about 9 minutes; without them, `--J 256`: about 10 minutes).
 
 ## 0. Data: `prepare_finance.py`
 
@@ -55,16 +60,21 @@ python -u fin_exp.py $F --select tscore > ../log-space/logs/fin_mlp_w1024_d4_nef
 
 The first command trains the three folds. It saves the checkpoints in `results/{TAG}_fold{i}_ckpt/` and the
 validation curves in `results/{TAG}_fold{i}_val.json`. It also writes an evaluation at the PIT-KS-selected
-checkpoints (`results/{TAG}_results.json`, `_arrays.npz`), which the paper does not use. If the checkpoints of a fold
+checkpoints (`results/{TAG}_results.json`, `_arrays.npz`), which the paper does not use (not versioned). If the checkpoints of a fold
 are already on disk, it loads them instead of training.
 
 The second command reuses these checkpoints without retraining. For each fold, it scores every checkpoint by the
 Student-t daily log-score of the validation pairs (nu is fitted per fold on the same pairs), selects the best one and
-evaluates it on the test months. It adds this validation curve to `{TAG}_fold{i}_val.json` (`tscore_nu7`) and writes:
+evaluates it on the test months. It adds this validation curve to `{TAG}_fold{i}_val.json` (`tscore_nu7`).
+
+On the test cases, SC-SI and IW-ML are sampled in blocks of 1024 draws per case (`--block`), J = 2e5 in all (`--J`).
+The log-scores use all J draws: a log-score is the log of a Monte-Carlo average over the draws, biased downwards when
+the draws are few. Coverage, posterior means, the Stein-optimal estimator and the Bayes K use the first 256 draws
+(`--J_draws`): they are plain averages over the draws. The point estimators do not depend on J. The command writes:
 
 | file | content |
 |---|---|
-| `results/{RUN}_results.json` | summary: N, N_forward, number of test cases, min-variance table (`mv`), log-scores, coverage |
+| `results/{RUN}_results.json` | summary: posterior draws and SC-SI checkpoints (`posterior_draws`), N, N_forward, number of test cases, min-variance table (`mv`), log-scores, coverage |
 | `results/{RUN}_arrays.npz` | per-test-case arrays: realised variances `var_*`, PITs `pit_*`, log-scores `ll_*` (tempered), `dl_*` (Gaussian daily), `dt_*` (Student-t daily), `nu_hat`, dates and folds |
 
 ## 2. Figure and tables
@@ -76,20 +86,6 @@ python fin_paper_tables.py     # figs/fin_paper_tables.txt (LaTeX: estimators, (
 
 Both scripts only read the files of step 1 (and, for the tables, the data of step 0); nothing is recomputed except
 bootstrap intervals with a fixed seed.
-
-### Log-scores with many posterior draws (J = 2e5)
-
-The paper's scores use J = 256 posterior draws per case for SC-SI and IW-ML. `fin_val_scores.py` recomputes the three
-log-scores (Student-t and Gaussian daily, tempered) with J = 2e5 draws, on the validation pairs (checkpoint
-selection) or on the test cases, for SC-SI, IW-ML and the point estimators (which do not depend on J):
-
-```bash
-python fin_val_scores.py --ks "0:8,10,12;1:2,4,6;2:4,6,8" --iwml --point    # results_validation_J200000/ (~25 min per checkpoint)
-python fin_val_scores.py --split test --ks "0:10;1:4;2:4" --iwml --point    # results_test_J200000/ (~5 h, per-case .npz)
-python fin_logscore_table_J200000.py                                         # figs/fin_logscore_table_J200000.txt
-```
-
-At J = 2e5 the best validation checkpoints are 10/4/4 (the paper's J = 256 picked 10/4/6; fold 2 is a near tie).
 
 The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), RIE (BBP), the rotationally invariant
 estimator of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666

@@ -3,6 +3,8 @@
   estimators : min-variance portfolio, annualised realised volatility and mean log(realised variance / OAS); OAS,
                LW-NLS and RIE (BBP, Bun-Bouchaud-Potters) use the sample size n tuned by fin_exp.py on each fold's
                validation pairs, in every table
+  log-scores : SC-SI and IW-ML with J = 2e5 posterior draws per case (fin_exp.py --J), coverage and posterior means
+               with the first 256 of them (--J_draws)
   (a)        : coverage of the 50/80/95% central predictive intervals of forward variances, overall and (80%) by
                tercile of market volatility; log-score gains over the sample covariance: tempered (N_forward) matrix
                score (nats / 21-day window), Gaussian and Student-t daily-return scores (nats / day)
@@ -13,7 +15,8 @@ forecast origin (no look-ahead), terciles over the test months. 95% CI: month-bl
 1000 resamples, seed 0). Bold: best point estimate per column (lowest log ratio; coverage closest to the nominal 80%;
 highest gain).
 
-Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore), data/ff48_vw_daily.pkl.
+Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore),
+data/ff48_vw_daily.pkl.
 Also writes results/{RUN}_vol_terciles.csv: per test case, the trailing 63-day market volatility and its tercile.
 
     python fin_paper_tables.py
@@ -107,7 +110,10 @@ if __name__ == "__main__":
     head = (f"% run {RUN}: N={res['N']}, N_forward={res['N_forward']}, {res['n_cases']} test cases; OAS/LW/RIE (BBP) with n tuned on validation "
             f"({'/'.join(map(str, res['shrink_n']['OAS shrinkage']))}, {'/'.join(map(str, res['shrink_n']['LW nonlinear shrinkage']))}, "
             f"{'/'.join(map(str, res['shrink_n']['BBP']))});\n"
-            f"% volatility terciles {q1:.1f}% / {q2:.1f}%; Student-t nu per fold {nu}; month-block bootstrap 95% CI")
+            f"% volatility terciles {q1:.1f}% / {q2:.1f}%; Student-t nu per fold {nu}; month-block bootstrap 95% CI;\n"
+            f"% SC-SI checkpoints {'/'.join(map(str, res['posterior_draws']['SC-SI_checkpoints']))}; SC-SI and IW-ML log-scores with "
+            f"J = {res['posterior_draws']['J_logscore']:.0e}".replace("e+0", "e") + f" posterior draws per case "
+            f"(coverage, posterior means: the first {res['posterior_draws']['J_draws']})")
     txt = "\n\n".join([head, "% --- estimators (min-variance portfolio)", "\n".join(table_estimators(res)),
                        "% --- (a) calibration and scores", "\n".join(table_a(z, reg, end)),
                        "% --- (b) log ratio to OAS by volatility tercile", "\n".join(table_b(res, z, reg, end))]) + "\n"

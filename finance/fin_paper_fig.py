@@ -9,8 +9,10 @@
 OAS, LW-NLS and RIE (BBP, Bun-Bouchaud-Potters rotationally invariant estimator) use, in every panel, the sample size n
 tuned by fin_exp.py on each fold's validation pairs (--shrink_n tuned).
 
-Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore). Nothing is recomputed except the
-bootstrap intervals of panel (a).
+Log-scores (c, d): SC-SI and IW-ML with J = 2e5 posterior draws per case (fin_exp.py --J).
+
+Inputs: results/{RUN}_results.json and _arrays.npz (fin_exp.py --select tscore).
+Nothing is recomputed except the bootstrap intervals of panel (a).
 
     python fin_paper_fig.py
 """
@@ -31,7 +33,7 @@ setup()
 plt.rcParams.update({"font.size": 7, "axes.titlesize": 7.4, "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,
                      "legend.fontsize": 6.2, "pdf.fonttype": 42, "axes.titlelocation": "left", "lines.linewidth": 1.4})
 RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"     # MLP-4 w1024, 30 EM iters; N=19 / N_forward=6 (coverage calibration, s=0.3);
-                                                               # checkpoint per fold = max validation Student-t daily log-score (10/4/6)
+                                                               # checkpoint per fold = max validation Student-t daily log-score
 RES = os.path.join(HERE, "results")
 OUT = os.path.join(HERE, "figs", "fig_finance.png")
 LIGHT_BLUE = "#79aee8"
