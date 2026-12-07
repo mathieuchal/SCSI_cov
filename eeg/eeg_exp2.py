@@ -5,10 +5,10 @@ independent-ish Wishart(N) draws around the same local covariance (no between-wi
 posterior predictive law of B given A for directional variances and for nonlinear functionals of C.
 Uses the SC-SI checkpoint / IW baseline / subject split from eeg_exp.py (test subjects were never seen).
 """
-import argparse, json, math, sys
+import argparse, json
 import numpy as np, torch
 
-from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT, safe_eigvalsh
+from scsi import SCSI, SCSIConfig, wishart_channel, DT, safe_eigvalsh
 from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
                       coverage_from_pit, airm_distance, bootstrap_ci)
 

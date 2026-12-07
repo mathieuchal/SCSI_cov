@@ -7,11 +7,11 @@ Protocol (App. I.7 of the paper, "validation through future noisy observations")
     window of the same run through the predictive law  P(Ce_val | Ce_cal) = int K_N(. | C) Q(dC | Ce_cal).
   * subject-disjoint train / validation / test split; checkpoint (outer iteration) chosen on validation.
 """
-import argparse, json, math, os, time
+import argparse, json, os, time
 import numpy as np
 import torch
 
-from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT
+from scsi import SCSI, SCSIConfig, wishart_channel, DT
 from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
                       coverage_from_pit, airm_distance, tangent_features, inv_sqrt, bootstrap_ci, worst_case_pit_ks)
 

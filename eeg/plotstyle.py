@@ -1,6 +1,5 @@
 """Shared plotting style (dataviz method: fixed-order categorical hues, thin marks, recessive grid, ink tokens)."""
 import matplotlib as mpl
-import matplotlib.pyplot as plt
 
 INK, INK2, INK3 = "#0b0b0b", "#52514e", "#8a8985"
 GRID, SURFACE = "#e5e5e5", "#ffffff"

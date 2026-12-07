@@ -125,7 +125,6 @@ It only reads the JSON files of steps 3–4.
 | `run_cv.py` | runs steps 1–5 over the five folds |
 | `scsi.py`, `model.py` | SC-SI (Föllmer SDE sampler, EM training) and drift networks |
 | `covutils.py` | Wishart log-scores, PIT, coverage, shrinkage baselines, IW prior, bootstrap CIs |
-| `toys.py`, `toy_eval.py` | imported by `paper_figs.py` (W1 helpers); not used by the EEG pipeline itself |
 | `plotstyle.py` | matplotlib style |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
 

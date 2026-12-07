@@ -1,20 +1,18 @@
-"""Camera-ready figures for the experiments section (vector PDF, sized for one text-width column) -> paper/fig_real/.
+"""EEG figure of the experiments section -> paper/fig_real/fig_eeg.png (7.4 in wide, 300 dpi).
 
-  fig_toy_logscore : validation log-score gap to the oracle vs EM iteration, four d=8 toys
-  fig_toy_stats    : posterior of six statistics at a *median-error* test task, four d=8 toys
-  fig_eeg          : (a) log-score gain, (b) 80% coverage per metric, (c) selective classification, cross-validated over all subjects   [PNG, 7.4 in wide]
-  fig_finance      : (a) min-variance ratio vs OAS, (b) calibration through time, (c) log-score gain through time   [PNG, 7.4 in wide]
+  fig_eeg : (a) log-score gain over the sample covariance, (b) 80% split-half coverage per metric,
+            (c) selective eyes-open/closed classification; 5-fold subject-disjoint CV over all 109 subjects.
 
-All inputs are committed result files (results/*.json) plus the per-case arrays (gitignored) they were derived from.
-Usage: python paper_figs.py [name ...]   (no argument = all)
+Inputs (committed pooled results, written by eeg_cv_pool_calib.py and eeg_cv_classif.py):
+  results/eeg_w4_s0_k1.0_e0.65_rvlogscore_cv5_nextwindow.json   panel (a)
+  results/eeg_w4_s0_k1.0_e0.65_rvlogscore_cv5_splithalf.json    panels (a), (b)
+  results/eeg_w4_s0_k1.0_e0.65_cv5_wide_classification.json     panel (c)
+Usage: python paper_figs.py [fig_eeg]
 """
-import json, os, re, sys
-import numpy as np, pandas as pd
+import json, os, sys
+import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
-import matplotlib.patheffects as pe
 from plotstyle import *
-from toy_eval import STATS, w1_norm
 
 setup()
 plt.rcParams.update({"font.size": 7, "axes.titlesize": 7.4, "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,
