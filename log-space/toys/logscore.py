@@ -7,8 +7,8 @@ SAME J on the SAME pairs. For the conjugate IW toys the predictive density is al
 
 One function per method, each returning an entry {mean, se, per_task, ess, sec[, ...]} (log_score_oracle returns
 {"oracle": ...[, "oracle_exact": ...]}). Seeds: oracle 4321, IW-ML 4322, SC-SI 777, as in all the result files.
-The validation pairs and the IW-ML fit are defined in toy_data.py. Used by toy_logscore_oracle.py,
-toy_logscore_scsi.py and toy_dt_study.py.
+The validation pairs and the IW-ML fit are defined in toy_data.py. Used by toy_logscore_oracle.py
+and toy_logscore_scsi.py.
 """
 import math, time
 import torch

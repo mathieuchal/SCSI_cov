@@ -14,7 +14,6 @@ Inputs
 """
 import json, math, os, sys
 import numpy as np
-import scipy.stats as sps
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -37,13 +36,6 @@ COL_W = 2.35                    # inches per toy column (was 3.3): compact horiz
 IW_EXACT_EXPECTED = -0.0010    # E[IW-ML - oracle] for iw_ri / iw_nonri d8 (closed form, 20000 pairs)
 LS_MAIN, LS_STRIP = (-3.4, 0.3), (-10.5, -3.4)   # shared log-score y-ranges (main panel, strip below the break)
 W1_MAIN, W1_STRIP = (0.0, 0.9), (0.9, 4.6)       # shared W1 y-ranges, linear (main panel, strip above the break)
-
-
-def w1_case(x, ref):
-    """per-test-case W1 / sd(ref), as w1.w1_norm."""
-    sd = ref.std(1)
-    w = np.array([sps.wasserstein_distance(x[m], ref[m]) for m in range(x.shape[0])])
-    return np.where(sd > 0, w / np.where(sd > 0, sd, 1.0), np.nan)       # degenerate stat (e.g. corr01 on diag): nan
 
 
 def paired(a, b):
@@ -70,7 +62,6 @@ def main(J=2000000, n_val=10, out=f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8.
         ks = sorted(k for k in vc if k in GRID or 0 < k < 24)
         g = np.array([vc[k] - orc["mean"] for k in ks])          # same pairs: mean gap = mean of the paired gaps
         ax.axhline(0, color=INK, lw=1.2, zorder=2)
-        lo, hi = min(g.min(), 0.0), max(g.max(), 0.0)
         if exact:
             # conjugate toys: the 10-pair estimate (~ +0.03 +- 0.015) is noise; plot the expected gap instead, computed in
             # closed form on 20000 fresh pairs with the same ML fit: -0.0010 +- 0.0003

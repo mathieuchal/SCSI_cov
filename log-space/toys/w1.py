@@ -10,7 +10,7 @@ method, each returning w1_summary's {agg: {"value", "detail": {stat: {"w1", "std
   w1_oracle_floor : the sampling floor, W1 between the two halves of the reference draws
   w1_iwml         : a fitted IW-ML prior (toy_data.iwml_w1), J draws per task, seed 99
   w1_scsi         : an SC-SI checkpoint, J draws per task, seed 99, TF32 during sampling
-Used by toy_W1_oracle.py, toy_W1_scsi.py and toy_dt_study.py.
+Used by toy_W1_oracle.py and toy_W1_scsi.py.
 """
 import math, os, time
 import numpy as np, torch
@@ -24,7 +24,7 @@ AGGS = ("mean", "median")
 
 def stats_of(C, Ce):
     """C: (M,J,d,d), Ce: (M,d,d) -> dict of (M,J) tensors."""
-    w, V = torch.linalg.eigh(Ce)
+    V = torch.linalg.eigh(Ce)[1]
     vt, vb = V[..., -1], V[..., 0]                                  # top and bottom empirical eigenvectors
     we = torch.linalg.eigvalsh(C)
     dv = lambda v: torch.einsum("mi,mjik,mk->mj", v, C, v)

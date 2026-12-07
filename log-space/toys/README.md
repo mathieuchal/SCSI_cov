@@ -152,23 +152,3 @@ They go through steps 1 to 4 with `--data M5000`. Two points differ from M=inf:
 - by default, both trajectories cover every checkpoint (`--ks all`), not the grid.
 
 The log-score trajectory of the versioned M=5000 runs was computed at a reduced budget, J=2·10⁵ (`toy_logscore_oracle.py --data M5000 --roles select --J 200000` and `toy_logscore_scsi.py --data M5000 --J 200000 --no_report`). The value at `best_k` is at J=2·10⁶ (`toy_logscore_oracle.py --data M5000 --roles report` and `toy_logscore_scsi.py --data M5000 --ks best`). Results and remarks: `M5000_W1_bestk.txt`.
-
-## Effect of the SDE time step: `toy_dt_study.py`
-
-The sampler integrates the Föllmer SDE by Euler–Maruyama on t ∈ [0, 1] with Δt = 1/`n_steps`. Every production result uses 64 steps (`SCSIConfig.n_sde_steps`). `toy_dt_study.py` re-evaluates the M=inf runs at their `best_k` with other step counts, at evaluation only, with the protocols of steps 2 and 3.
-
-```bash
-python toy_dt_study.py --n_steps 32,128     # six toys (all but hetero), about 40 min on one GPU
-# -> results/toys_M=-1/{toy}_dt.json and figs/toy_dt_table.txt   (--table_only: rebuild the table from the JSON files)
-```
-
-With `--n_steps 64`, it reproduces the production values exactly, so the table's Δt = 1/64 rows are read from `{toy}_logscore.json` and `{toy}_W1.json`. For each toy and Δt, the table gives:
-- **Gap to the oracle**: oracle − SC-SI.
-- **Difference with 1/64**: SC-SI at Δt − SC-SI at 1/64. The oracle cancels in this difference.
-- **W1**: the average over the six statistics, median and mean over the test tasks.
-
-Both log-score columns are paired over the 10 validation pairs, as mean ± se.
-
-**Result**: every difference with 1/64 lies within one standard error, except iso-diag and AR(1) at 1/128. Those two are at about 2 se, but only 0.005 and 0.002 nat. The W1 values move by 0.001 to 0.005. Δt = 1/64 is converged.
-
-On the two IW toys, the log-score estimator is noisy: the importance ESS is 3 to 12 on some pairs, even with J=2·10⁶. A change of seed alone, at fixed Δt, gives paired differences of ± 0.17.
