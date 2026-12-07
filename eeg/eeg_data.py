@@ -7,7 +7,7 @@ Model      : zero-mean Gaussian.  We use 8 channels, common-average reference (o
              N_eff = n / sum_k rho_k^2   (variance of a sample variance of a stationary Gaussian process),
              estimated from the data (see `estimate_neff`) and then validated by predictive calibration.
 """
-import glob, os, sys, json
+import sys
 import numpy as np
 import mne
 

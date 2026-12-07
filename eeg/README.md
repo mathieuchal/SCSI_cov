@@ -55,7 +55,7 @@ done
 **Checkpoint selection.** The checkpoint is chosen by the Gaussian (Wishart) predictive log-score on the validation subjects (`--select logscore`, the default). This gives k = [20, 5, 16, 12, 16] for the five folds. The validation curves are in `{tag}_val.json`; `{tag}_valwc.json` holds the worst-case PIT-KS curve, which is reported but not used.
 
 **Evaluation on the test subjects**, at the selected checkpoint (next-window protocol: predict the next window of the same run):
-- predictive log-score, with the gain over the sample covariance (95 % CI by bootstrap over subjects);
+- predictive log-score, with the gain over the sample covariance (95 % CI by bootstrap over subjects). It is the log of a Monte-Carlo mean over posterior draws, which is biased downward when the number of draws is small, so it uses J = 10⁴ draws (`--J_score`, drawn in batches of 1024); the other statistics use the first J = 256 of them;
 - coverage at 50 / 80 / 95 %;
 - eyes-open/closed classification. A logistic regression on tangent-space features is trained on 4 posterior draws per training window; the test probability is the mean of its probabilities over 64 posterior draws. The same protocol is applied to the IW-ML posterior (with its own random generator, so the SC-SI numbers do not depend on it), as well as the SCM-trained regression averaged over the posterior draws.
 
@@ -72,7 +72,7 @@ for f in 0 1 2 3 4; do
 done
 ```
 
-This is the "common C" protocol. Half A and half B of each 8-s epoch are two nearly independent Wishart(N) draws around the same local covariance, so the test is not affected by drift between windows. The posterior predictive law of B is evaluated given A, and of A given B (J = 256 draws), on four families of quantities:
+This is the "common C" protocol. Half A and half B of each 8-s epoch are two nearly independent Wishart(N) draws around the same local covariance, so the test is not affected by drift between windows. The posterior predictive law of B is evaluated given A, and of A given B (J = 256 draws; 10⁴ for the log-score), on four families of quantities:
 - the log-score;
 - the coverage of directional variances uᵀBu, for 11 directions (the 8 canonical axes and the top 3 eigenvectors of the mean training covariance);
 - the PIT coverage of four functionals: log det, log C[Oz,Oz], top-eigenvalue share, log condition number;
@@ -129,7 +129,6 @@ It only reads the JSON files of steps 3–4.
 | `run_cv.py` | runs steps 1–5 over the five folds |
 | `scsi.py`, `model.py` | SC-SI (Föllmer SDE sampler, EM training) and drift networks |
 | `covutils.py` | Wishart log-scores, PIT, coverage, shrinkage baselines, IW prior, bootstrap CIs |
-| `toys.py`, `toy_eval.py` | imported by `paper_figs.py` (W1 helpers); not used by the EEG pipeline itself |
 | `plotstyle.py` | matplotlib style |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
 | `eeg_tables.py` | split-half coverage CIs and the paper's LaTeX tables (coverage, log-score gains, classification) (→ `results/`, `figs/eeg_paper_tables.txt`) |

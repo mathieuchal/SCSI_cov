@@ -7,12 +7,13 @@ Protocol (App. I.7 of the paper, "validation through future noisy observations")
     window of the same run through the predictive law  P(Ce_val | Ce_cal) = int K_N(. | C) Q(dC | Ce_cal).
   * subject-disjoint train / validation / test split; checkpoint (outer iteration) chosen on validation.
 """
-import argparse, json, math, os, time
+import argparse, json, os, time
 import numpy as np
 import torch
 
-from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT
+from scsi import SCSI, SCSIConfig, wishart_channel, DT
 from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
+                      posterior_predictive_logscore_mc,
                       coverage_from_pit, airm_distance, tangent_features, inv_sqrt, bootstrap_ci, worst_case_pit_ks,
                       rie_shrink)
 
@@ -23,7 +24,9 @@ ap.add_argument("--steps_first", type=int, default=4000)
 ap.add_argument("--steps_outer", type=int, default=800)
 ap.add_argument("--kappa", type=float, default=1.0)
 ap.add_argument("--neff_scale", type=float, default=1.0)
-ap.add_argument("--J", type=int, default=256)
+ap.add_argument("--J", type=int, default=256, help="posterior draws for coverage / PIT / point summaries")
+ap.add_argument("--J_score", type=int, default=10000, help="posterior draws for the predictive log-score (the first --J are the ones above)")
+ap.add_argument("--score_batch", type=int, default=1024, help="draws per batch for the extra log-score draws")
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--threads", type=int, default=4)
 ap.add_argument("--tag", default="")
@@ -162,6 +165,9 @@ plugins = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N),
             "Nonlinear shrinkage (LW)": nls_shrink(Cal, N), "RIE (BBP)": rie_shrink(Cal, N)}
 # the RIE (added later) gets its own generator: the other methods keep exactly the random streams they had before
 gen_rie = torch.Generator(device=dev).manual_seed(4242)
+# the extra log-score draws (beyond the first J) also get their own generator, for the same reason
+gen_score = torch.Generator(device=dev).manual_seed(5678)
+samplers = {"SC-SI (ours)": model.sample_posterior, "IW conjugate (ML-fitted)": iw.sample_posterior}
 # long-run proxy: run-average of the other windows (excludes the calibration window and the validation window)
 Cref_full = []
 for (s, c, j) in meta:
@@ -186,7 +192,7 @@ for name in list(plugins) + list(draws):
         score = wishart_logscore(Val, N, plugins[name])
     else:
         Cs = draws[name]
-        score = posterior_predictive_logscore(Val, N, Cs)
+        score = posterior_predictive_logscore_mc(Val, N, Cs, samplers[name], Cal, max(args.J_score, J), args.score_batch, gen_score)
     pit, pred, obs = directional_pit(None, Val, N, Cs, dirs, gen=gen_rie if name == "RIE (BBP)" else gen)
     per_case_score[name] = score.cpu().numpy()
     pit_all[name] = pit.cpu().numpy()

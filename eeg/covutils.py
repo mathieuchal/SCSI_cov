@@ -198,6 +198,18 @@ def posterior_predictive_logscore(Cval, N, Cs):
     return torch.logsumexp(s, dim=1) - math.log(s.shape[1])
 
 
+def posterior_predictive_logscore_mc(Cval, N, Cs, sampler, Ccal, J_total, batch=1024, gen=None):
+    """log (1/J_total) sum_j p(Cval | C_j) where the first draws are Cs (M,J0,d,d) and the J_total - J0 others come from
+    sampler(Ccal, b, gen=gen) in batches of `batch` (accumulated with logsumexp, so the draws are never all in memory).
+    The Monte-Carlo log of a mean is biased downward at small J; this lets the log-score use many more draws than the
+    other statistics, which keep using Cs."""
+    lse = torch.logsumexp(wishart_logscore(Cval, N, Cs), dim=1); done = Cs.shape[1]
+    while done < J_total:
+        b = min(batch, J_total - done)
+        lse = torch.logaddexp(lse, torch.logsumexp(wishart_logscore(Cval, N, sampler(Ccal, b, gen=gen)), dim=1)); done += b
+    return lse - math.log(J_total)
+
+
 def directional_pit(vals, Cval, N, C_draws, dirs, gen=None, n_pred=1):
     """PIT of observed v^T Cval v under the predictive law (draw C, then Wishart(N) noise).
     C_draws: (M,J,d,d) (a plug-in estimate is J=1 repeated).  dirs: (K,d) fixed directions or (M,K,d).

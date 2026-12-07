@@ -5,12 +5,12 @@ independent-ish Wishart(N) draws around the same local covariance (no between-wi
 posterior predictive law of B given A for directional variances and for nonlinear functionals of C.
 Uses the SC-SI checkpoint / IW baseline / subject split from eeg_exp.py (test subjects were never seen).
 """
-import argparse, json, math, sys
+import argparse, json
 import numpy as np, torch
 
-from scsi import SCSI, SCSIConfig, Drift, wishart_channel, DT, safe_eigvalsh
-from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
-                      coverage_from_pit, airm_distance, bootstrap_ci, rie_shrink)
+from scsi import SCSI, SCSIConfig, wishart_channel, DT, safe_eigvalsh
+from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, directional_pit,
+                      coverage_from_pit, airm_distance, bootstrap_ci, rie_shrink, posterior_predictive_logscore_mc)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("tag", nargs="?", default="eeg_w4_s0_k1.0_e1.0")
@@ -51,8 +51,10 @@ model.ema_net.out_scale = float(model.ema_net.sd.mean())                        
 iw = IWPrior(Ce_train, N, iters=800)
 print(f"device={dev}  N={N} d={d}; test subjects={len(te)}; SC-SI checkpoint k={KBEST}")
 
-J = 256
+J = 256                 # posterior draws for coverage / PIT / functionals
+J_SCORE, SCORE_BATCH = 10000, 1024   # posterior draws for the log-score (the first J are D_si / D_iw), drawn in batches
 gen = torch.Generator(device=dev).manual_seed(4321)
+gen_score = torch.Generator(device=dev).manual_seed(8765)   # own generator for the extra log-score draws: other streams unchanged
 # cases: (subject, cond, epoch, direction) with cal = half h, val = half 1-h
 cal, val, meta = [], [], []
 for s in te:
@@ -70,6 +72,7 @@ plug = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N), "Nonli
 gen_rie = torch.Generator(device=dev).manual_seed(2424)
 G = lambda name: gen_rie if name == "RIE (BBP)" else gen
 post = {"IW conjugate (ML-fitted)": D_iw, "SC-SI (ours)": D_si}
+samplers = {"IW conjugate (ML-fitted)": iw.sample_posterior, "SC-SI (ours)": model.sample_posterior}
 allm = {**{k: v[:, None].expand(-1, J, -1, -1) for k, v in plug.items()}, **post}
 
 res = {"N": N, "n_cases": int(len(Cal)), "n_test_subjects": int(len(te))}
@@ -81,7 +84,8 @@ res["logscore"], res["dir_cov"], res["dir_cov_by_dir"] = {}, {}, {}
 PIT_SAVE = {}                                                                    # per-case PIT values, saved in the _arrays.npz
 sc = {}
 for name, Cs in allm.items():
-    sc[name] = (wishart_logscore(Val, N, plug[name]) if name in plug else posterior_predictive_logscore(Val, N, Cs)).cpu().numpy()
+    sc[name] = (wishart_logscore(Val, N, plug[name]) if name in plug else
+                posterior_predictive_logscore_mc(Val, N, Cs, samplers[name], Cal, J_SCORE, SCORE_BATCH, gen_score)).cpu().numpy()
     pit, _, _ = directional_pit(None, Val, N, Cs, dirs, gen=G(name))
     PIT_SAVE[f"dir|{name}"] = pit.cpu().numpy()                                  # (cases, directions), for per-case coverage CIs
     res["dir_cov"][name] = coverage_from_pit(pit)
