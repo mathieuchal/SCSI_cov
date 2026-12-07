@@ -20,7 +20,6 @@ import math
 import time
 from dataclasses import dataclass, field
 
-import numpy as np
 import torch
 import torch.nn as nn
 
@@ -142,19 +141,19 @@ def randn_on(shape, gen: torch.Generator | None, device, dtype=DT) -> torch.Tens
     return torch.randn(*shape, dtype=dtype, generator=gen).to(device)
 
 
+def empirical_cov(X: torch.Tensor) -> torch.Tensor:
+    """X: (..., d, N) raw samples -> (1/N) X X^T (zero-mean convention of eq. 1)."""
+    X = X.to(DT)
+    return X @ X.transpose(-1, -2) / X.shape[-1]
+
+
 def wishart_channel(C: torch.Tensor, N: int, gen: torch.Generator | None = None) -> torch.Tensor:
     """Ce = (1/N) L Z Z^T L^T with C = L L^T  ~  K_N(. | C)."""
     d = C.shape[-1]
     C = C.to(DT)
     L = _safe_cholesky(C)
     Z = randn_on((*C.shape[:-2], d, N), gen, C.device)
-    X = L @ Z
-    return X @ X.transpose(-1, -2) / N
-
-def empirical_cov(X: torch.Tensor) -> torch.Tensor:
-    """X: (..., d, N) raw samples -> (1/N) X X^T (zero-mean convention of eq. 1)."""
-    X = X.to(DT)
-    return X @ X.transpose(-1, -2) / X.shape[-1]
+    return empirical_cov(L @ Z)
 
 
 
@@ -439,19 +438,3 @@ class SCSI:
         self.hist.append(dict(k=k, loss=loss, sec=dt))
         if self.cfg.verbose:
             print(f"  [SCSI] outer {k}: loss={loss:.4f}  ({dt:.0f}s)  {note}", flush=True)
-
-    # ---- supervised control: train on true (C, Ce) pairs, for diagnostics only ---- #
-    def fit_supervised(self, C_true_sampler, Ce_ref: torch.Tensor, steps: int | None = None):
-        cfg, S = self.cfg, self.S
-        Ye = S.encode(Ce_ref.to(DT).to(self.device), cfg.eps0)
-        mu, sd = Ye.mean(0), Ye.std(0).clamp_min(1e-3)
-        self.net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
-        self.ema_net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
-        self.ema_net.load_state_dict(self.net.state_dict())
-        self.ema_net.eval()
-        for q in self.ema_net.parameters():
-            q.requires_grad_(False)
-        Cp = C_true_sampler(cfg.pool_init).to(self.device)
-        loss, dt = self._fit(self._pool_sampler((S.encode(Cp), Cp)), steps or cfg.steps_first, cfg.lr, cfg.lr_end)
-        self._log(0, loss, dt, note="supervised")
-        return self

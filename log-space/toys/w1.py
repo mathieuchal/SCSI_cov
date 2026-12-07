@@ -19,9 +19,6 @@ from scsi import DT
 from runs import load_scsi
 
 STATS = ["logdet", "logcond", "top_share", "ldv_top", "ldv_bot", "corr01"]
-LABELS = {"logdet": "log det C", "logcond": "log condition number", "top_share": "top-eigenvalue share",
-          "ldv_top": "log dir. variance (top emp. eigvec)", "ldv_bot": "log dir. variance (bottom emp. eigvec)",
-          "corr01": "correlation C01"}
 AGGS = ("mean", "median")
 
 

@@ -16,14 +16,14 @@ production files).
     python toy_dt_study.py --toys iw_nonri_d8_inf,factor_d8_inf,diag_d8_inf --n_steps 32,128
 """
 import argparse, json, os, time
-import numpy as np, torch
+import torch
 from toys import make_toy
 from toy_data import make_testset
 from w1 import AGGS, stats_np, get_reference, w1_scsi
 from logscore import log_score_scsi
 from toy_data import val_pairs
 import paths
-from toy_paper_table import STATS, ROWS
+from toy_paper_table import ROWS
 from toy_logscore_w1_curve import paired
 
 R = paths.res_dir("inf")                 # the time-step study is run on the M=inf production runs

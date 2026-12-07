@@ -6,7 +6,7 @@ import math
 import numpy as np
 import torch
 
-from scsi import DT, wishart_channel, safe_eigh, safe_eigvalsh
+from scsi import DT, wishart_channel, safe_eigvalsh
 
 def functional_pit(Cval, N, C_draws, stat_fn, gen=None):
     """PIT of an observed scalar functional stat_fn(Cval) under the posterior predictive law (draw C from the
@@ -353,31 +353,6 @@ def coverage_from_pit(pit, levels=(0.5, 0.8, 0.95)):
         lo, hi = (1 - lv) / 2, 1 - (1 - lv) / 2
         out[lv] = float(((pit > lo) & (pit < hi)).to(DT).mean())
     return out
-
-# ----------------------------------------------------------------------------------------------- #
-# Riemannian geometry
-# ----------------------------------------------------------------------------------------------- #
-def airm_distance(A, B):
-    """Affine-invariant Riemannian distance sqrt(sum log^2 eig(A^-1 B)); batched."""
-    L = torch.linalg.cholesky(A)
-    Li = torch.linalg.inv(L)
-    M = Li @ B @ Li.transpose(-1, -2)
-    w = torch.linalg.eigvalsh((M + M.transpose(-1, -2)) / 2)
-    return torch.sqrt((torch.log(w.clamp_min(1e-300)) ** 2).sum(-1))
-
-
-def tangent_features(C, Cref_isqrt, svec):
-    """Tangent-space (log-Euclidean at Cref) features svec(log(Cref^-1/2 C Cref^-1/2))."""
-    from scsi import Sym
-    M = Cref_isqrt @ C @ Cref_isqrt
-    M = (M + M.transpose(-1, -2)) / 2
-    return svec.svec(Sym.logm(M))
-
-
-def inv_sqrt(C):
-    """Inverse square-root of C"""
-    w, V = torch.linalg.eigh(C)
-    return (V * (w ** -0.5).unsqueeze(-2)) @ V.transpose(-1, -2)
 
 
 def bootstrap_ci(x, groups, n_boot=1000, seed=0, agg=np.mean):

@@ -18,8 +18,8 @@ Outer lr schedule (SCSI._outer_lr0): the k-th outer refit runs its own inner cos
 lr0_k*lr_end/lr. A fresh run anneals lr0_k by a cosine from lr*0.5 (k=1) to lr*0.5*lr_outer_floor_ratio (k=n_outer);
 a resumed run holds lr0_k = resume_lr constant (warm restart: 5e-5 sits above the stage-1 floor 1e-5)."""
 import argparse, json, os, time
-import numpy as np, torch
-from scsi import SCSI, SCSIConfig, Sym, wishart_channel, DT
+import torch
+from scsi import SCSI, SCSIConfig, Sym, wishart_channel
 from covutils import posterior_predictive_logscore
 from toys import make_toy
 import paths

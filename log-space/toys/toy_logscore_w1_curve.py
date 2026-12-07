@@ -12,11 +12,9 @@ Inputs
     python toy_logscore_w1_curve.py --no_hetero   -> figs/logscore_w1_vs_k_d8_nohetero.png
     python toy_logscore_w1_curve.py --mean        -> figs/logscore_w1_vs_k_d8_meanW1.png
 """
-import json, math, os, re, sys
-import sys
+import json, math, os, sys
 import numpy as np
 import scipy.stats as sps
-import matplotlib.ticker as mticker
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
