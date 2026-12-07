@@ -238,7 +238,6 @@ for name, Ch in pt.items():
 # uncertainty on a nonlinear functional: eyes-open vs eyes-closed Riemannian distance, per window pair
 # ------------------------------------------------------------------------------------------------ #
 def dist_experiment():
-    outs = []
     gen2 = torch.Generator(device=dev).manual_seed(77)
     rows = []
     for s in te:
