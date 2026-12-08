@@ -1,22 +1,61 @@
-"""Drift (velocity) networks for scsi.py. Several architectures, same (t, I, Ye) -> velocity interface,
-same (p, mu, sd, hidden, depth, ...) constructor convention (single normalization pair, shared between
-I and Ye, exactly as the Drift already used by scsi.py)."""
+"""Drift (velocity) networks for scsi.py. Several architectures (mlp, resnet, transformer, structured), same
+(t, I, Ye) -> velocity interface, same (p, norm, hidden, depth, ...) constructor convention.
+
+Every architecture shares one of two heads, chosen by the normalisation statistics `norm` it is built with:
+  residual     norm = {mu, sd}: one normalisation pair, shared by the state I and the observation Ye (same chart),
+               output t (I - Ye) + out_scale * net, whose t -> 1 limit is exact for the Follmer sampler (SDE)
+  standardized norm = {mu_y, sd_y, mu_ce, sd_ce, velocity_loc, velocity_scale}: separate pairs for I and Ye and
+               a standardised output velocity_loc + velocity_scale * net (needed by the ODE sampler, whose state
+               starts from an independent base rather than at Ye); refresh_norm() recalibrates them
+"""
 import math
 import torch
 import torch.nn as nn
 
-# --------------------------------------------------------------------------- #
-# drift network
-# --------------------------------------------------------------------------- #
 ACTIVATIONS = {"silu": nn.SiLU, "relu": nn.ReLU, "gelu": nn.GELU, "tanh": nn.Tanh}
+NORM_KEYS = {"residual": ("mu", "sd"),
+             "standardized": ("mu_y", "sd_y", "mu_ce", "sd_ce", "velocity_loc", "velocity_scale")}
 
 
-class Drift(nn.Module):
-    def __init__(self, p: int, mu: torch.Tensor, sd: torch.Tensor, hidden=256, depth=4, nfreq=8, activation="silu"):
+class Head(nn.Module):
+    """Input normalisation and output head shared by every drift network (see the module docstring)."""
+
+    def _init_head(self, norm: dict):
+        self.head = next((h for h, keys in NORM_KEYS.items() if set(keys) == set(norm)), None)
+        if self.head is None:
+            raise ValueError(f"norm must hold the keys of one head: {NORM_KEYS}")
+        for k in NORM_KEYS[self.head]:
+            self.register_buffer(k, norm[k].float())
+        if self.head == "residual":
+            self.out_scale = float(norm["sd"].mean())
+
+    def normalize(self, I: torch.Tensor, Ye: torch.Tensor):
+        if self.head == "residual":
+            return (I - self.mu) / self.sd, (Ye - self.mu) / self.sd
+        return (I - self.mu_y) / self.sd_y, (Ye - self.mu_ce) / self.sd_ce
+
+    def output(self, t: torch.Tensor, I: torch.Tensor, Ye: torch.Tensor, raw: torch.Tensor) -> torch.Tensor:
+        if self.head == "residual":
+            return t * (I - Ye) + raw * self.out_scale          # exact limit b_1(y, Ye) = y - Ye
+        return self.velocity_loc + self.velocity_scale * raw
+
+    def norm_state(self) -> dict:
+        """the normalisation statistics, as passed to the constructor (saved in the checkpoints)"""
+        return {k: getattr(self, k).detach().clone() for k in NORM_KEYS[self.head]}
+
+    @torch.no_grad()
+    def refresh_norm(self, norm: dict):
+        for k in NORM_KEYS[self.head]:
+            getattr(self, k).copy_(norm[k].float())
+
+
+class Drift(Head):
+    """Plain MLP: (I, Ye, time features) -> velocity."""
+
+    def __init__(self, p: int, norm: dict, hidden=256, depth=4, nfreq=8, activation="silu", **_):
         super().__init__()
         self.p = p
-        self.register_buffer("mu", mu.float())
-        self.register_buffer("sd", sd.float())
+        self._init_head(norm)
         self.register_buffer("freq", (2.0 ** torch.arange(nfreq)) * math.pi)
         din = 2 * p + 2 * nfreq + 1
         act = ACTIVATIONS[activation]                    # parameter-free, so checkpoints load whatever the activation
@@ -28,16 +67,13 @@ class Drift(nn.Module):
         # zero-init last layer: start from b = 0 (scaled)
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
-        self.out_scale = float(sd.mean())
 
     def forward(self, t: torch.Tensor, I: torch.Tensor, Ye: torch.Tensor) -> torch.Tensor:
         # t: (B,1)
-        #Normalize input data. Same coefficients are applied for I and Ye
-        zi = (I - self.mu) / self.sd
-        ze = (Ye - self.mu) / self.sd
+        zi, ze = self.normalize(I, Ye)
         tf = t * self.freq
         h = torch.cat([zi, ze, t, torch.sin(tf), torch.cos(tf)], dim=-1)
-        return t * (I - Ye) + self.net(h) * self.out_scale  # exact limit b_1(y,Ye) = y - Ye
+        return self.output(t, I, Ye, self.net(h))
 
 
 class ResBlock(nn.Module):
@@ -53,17 +89,16 @@ class ResBlock(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return x + self.fc2(self.act(self.fc1(self.norm(x))))
 
-class ResNetDrift(nn.Module):
-    """Same (t, I, Ye) -> velocity interface and (p, mu, sd, hidden, depth, nfreq) constructor convention
-    as Drift, but the flat MLP body is replaced by in_proj -> depth x ResBlock -> out_norm -> zero-init
-    out_proj: residual connections should keep gradients healthy as hidden/depth grow, where a plain deep
-    Sequential (as in Drift) starts to struggle."""
 
-    def __init__(self, p: int, mu: torch.Tensor, sd: torch.Tensor, hidden=256, depth=4, nfreq=8, **_):
+class ResNetDrift(Head):
+    """Same interface as Drift, but the flat MLP body is replaced by in_proj -> depth x ResBlock -> out_norm ->
+    zero-init out_proj: residual connections should keep gradients healthy as hidden/depth grow, where a plain
+    deep Sequential (as in Drift) starts to struggle."""
+
+    def __init__(self, p: int, norm: dict, hidden=256, depth=4, nfreq=8, **_):
         super().__init__()
         self.p = p
-        self.register_buffer("mu", mu.float())
-        self.register_buffer("sd", sd.float())
+        self._init_head(norm)
         self.register_buffer("freq", (2.0 ** torch.arange(nfreq)) * math.pi)
         din = 2 * p + 2 * nfreq + 1
         self.in_proj = nn.Linear(din, hidden)
@@ -72,7 +107,6 @@ class ResNetDrift(nn.Module):
         self.out_proj = nn.Linear(hidden, p)
         nn.init.zeros_(self.out_proj.weight)
         nn.init.zeros_(self.out_proj.bias)
-        self.out_scale = float(sd.mean())
 
     def _net(self, h: torch.Tensor) -> torch.Tensor:
         x = self.in_proj(h)
@@ -81,28 +115,26 @@ class ResNetDrift(nn.Module):
         return self.out_proj(self.out_norm(x))
 
     def forward(self, t: torch.Tensor, I: torch.Tensor, Ye: torch.Tensor) -> torch.Tensor:
-        zi = (I - self.mu) / self.sd
-        ze = (Ye - self.mu) / self.sd
+        zi, ze = self.normalize(I, Ye)
         tf = t * self.freq
         h = torch.cat([zi, ze, t, torch.sin(tf), torch.cos(tf)], dim=-1)
-        return t * (I - Ye) + self._net(h) * self.out_scale  # exact limit b_1(y,Ye) = y - Ye
+        return self.output(t, I, Ye, self._net(h))
 
 
-class TransformerDrift(nn.Module):
+class TransformerDrift(Head):
     """Row-tokenized self-attention drift: d tokens (one per original variable), token i = [Sigma_row_i,
     Ce_row_i, time features]. A learned per-index position embedding is added to each token: without it,
     attention is exactly equivariant under permuting the tokens, which is only correct when the prior is
     itself exchangeable over the d coordinates (the "ri" toys) -- a "nonri" prior (fixed, non-symmetric C0)
     needs the network to tell variable i from variable j, which plain attention over unordered tokens cannot
-    represent at all. The embedding is zero-init so it costs nothing when position truly doesn't matter."""
+    represent at all. The embedding is zero-init so it costs nothing when position truly doesn't matter.
+    Needs a d(d+1)/2-dim chart (log or chol encoding)."""
 
-    def __init__(self, p: int, mu: torch.Tensor, sd: torch.Tensor, hidden=256, depth=4, nfreq=8,
-                 d: int = None, nhead: int = 8, **_):
+    def __init__(self, p: int, norm: dict, hidden=256, depth=4, nfreq=8, d: int = None, nhead: int = 8, **_):
         super().__init__()
-        assert d is not None, "TransformerDrift needs d (p = d(d+1)/2)"
+        assert d is not None and p == d * (d + 1) // 2, "TransformerDrift needs d, with p = d(d+1)/2"
         self.p, self.d = p, d
-        self.register_buffer("mu", mu.float())
-        self.register_buffer("sd", sd.float())
+        self._init_head(norm)
         self.register_buffer("freq", (2.0 ** torch.arange(nfreq)) * math.pi)
         il = torch.tril_indices(d, d)
         self.register_buffer("i0", il[0])
@@ -115,7 +147,6 @@ class TransformerDrift(nn.Module):
         self.out_proj = nn.Linear(hidden, d)
         nn.init.zeros_(self.out_proj.weight)
         nn.init.zeros_(self.out_proj.bias)
-        self.out_scale = float(sd.mean())
 
     def _unflatten(self, y: torch.Tensor, sym: bool) -> torch.Tensor:
         B = y.shape[0]
@@ -126,8 +157,7 @@ class TransformerDrift(nn.Module):
         return M
 
     def forward(self, t: torch.Tensor, I: torch.Tensor, Ye: torch.Tensor) -> torch.Tensor:
-        zi = (I - self.mu) / self.sd
-        ze = (Ye - self.mu) / self.sd
+        zi, ze = self.normalize(I, Ye)
         Si = self._unflatten(zi, sym=False)
         Se = self._unflatten(ze, sym=True)
         B = t.shape[0]
@@ -140,21 +170,7 @@ class TransformerDrift(nn.Module):
         tokens = torch.cat([Si, Se, tfeat], dim=-1)
         h = self.encoder(self.tok_embed(tokens) + self.pos_embed)
         out = self.out_proj(h)
-        vel = out[:, self.i0, self.i1]
-        return t * (I - Ye) + self.out_scale * vel  # same exact-limit convention as Drift
-
-
-def make_drift(arch: str, p: int, mu, sd, hidden=256, depth=4, d=None, nhead=8, N=1, activation="silu"):
-    """activation: hidden-layer nonlinearity of the plain MLP Drift only (the other architectures keep theirs)."""
-    if arch == "transformer":
-        return TransformerDrift(p, mu, sd, hidden=hidden, depth=depth, d=d, nhead=nhead)
-    if arch == "structured":
-        return StructuredFactorDrift(p, mu, sd, hidden=hidden, depth=depth, d=d, nhead=nhead, N=N)
-    if arch == "resnet":
-        return ResNetDrift(p, mu, sd, hidden=hidden, depth=depth)
-    return Drift(p, mu, sd, hidden=hidden, depth=depth, activation=activation)
-
-#==================================================================================================
+        return self.output(t, I, Ye, out[:, self.i0, self.i1])
 
 
 class EntryRowNetwork(nn.Module):
@@ -180,35 +196,34 @@ class EntryRowNetwork(nn.Module):
         return torch.tril(decoded)
 
 
-class StructuredFactorDrift(nn.Module):
+class StructuredFactorDrift(Head):
     """Entry-level (d^2 tokens, one per matrix entry) drift via EntryRowNetwork -- axial-ish attention
     (column pooling then row self-attention, row-i and row-j summaries both fed back into each entry's
     decode) plus hand-engineered per-entry features (row/col index, row-col index gap, N, diag_i, diag_j,
-    diag/tril masks). Same (p, mu, sd, hidden, depth, d, nhead) constructor convention as Drift/
-    TransformerDrift; hidden/depth/nhead map onto EntryRowNetwork's width/layers/heads."""
+    diag/tril masks). hidden/depth/nhead map onto EntryRowNetwork's width/layers/heads. Needs a d(d+1)/2-dim
+    chart (log or chol encoding)."""
 
-    def __init__(self, p: int, mu: torch.Tensor, sd: torch.Tensor, hidden=48, depth=2,
-                 d: int = None, nhead: int = 4, N: int = 1, nfreq: int = 8, **_):
+    def __init__(self, p: int, norm: dict, hidden=48, depth=2, d: int = None, nhead: int = 4, N: int = 1,
+                 nfreq: int = 8, **_):
         super().__init__()
-        assert d is not None, "StructuredFactorDrift needs d (p = d(d+1)/2)"
+        assert d is not None and p == d * (d + 1) // 2, "StructuredFactorDrift needs d, with p = d(d+1)/2"
         self.p, self.d, self.N, self.nfreq = p, d, N, nfreq
-        self.register_buffer("mu", mu.float())
-        self.register_buffer("sd", sd.float())
+        self._init_head(norm)
         self.register_buffer("freq", (2.0 ** torch.arange(nfreq)) * math.pi)
         il = torch.tril_indices(d, d)
         self.register_buffer("i0", il[0])
         self.register_buffer("i1", il[1])
         self.net = EntryRowNetwork(hidden, nhead, depth, n_features=12 + 2 * nfreq)  # EntryRowNetwork already zero-inits its own decoder
-        self.out_scale = float(sd.mean())
 
     def forward(self, t: torch.Tensor, I: torch.Tensor, Ye: torch.Tensor) -> torch.Tensor:
         b, d = I.shape[0], self.d
         i, j = self.i0, self.i1
         #Normalize I and Ye
+        zi, ze = self.normalize(I, Ye)
         state = torch.zeros(b,d,d,device=I.device,dtype=I.dtype)
-        state[:,i,j] = (I-self.mu)/self.sd
+        state[:,i,j] = zi
         lower = torch.zeros_like(state)
-        lower[:,i,j] = (Ye-self.mu)/self.sd
+        lower[:,i,j] = ze
         cond = lower+lower.transpose(1,2)-torch.diag_embed(lower.diagonal(dim1=1,dim2=2))
         diag = cond.diagonal(dim1=1,dim2=2)
         pos = torch.arange(d,device=I.device,dtype=I.dtype)/max(d-1,1)
@@ -224,4 +239,16 @@ class StructuredFactorDrift(nn.Module):
         time_embed = time_embed[:, None, None, :].expand(b, d, d, 2 * self.nfreq)
         features = torch.cat([scalar_features, time_embed], dim=-1)
         result = self.net(features)
-        return t * (I - Ye) + self.out_scale * result[:, i, j]  # same exact-limit convention as Drift
+        return self.output(t, I, Ye, result[:, i, j])
+
+
+ARCHS = {"mlp": Drift, "resnet": ResNetDrift, "transformer": TransformerDrift, "structured": StructuredFactorDrift}
+
+
+def make_drift(arch: str, p: int, mu=None, sd=None, hidden=256, depth=4, d=None, nhead=8, N=1, activation="silu",
+               norm: dict | None = None):
+    """The drift network `arch` (mlp | resnet | transformer | structured). Its head follows from the normalisation
+    statistics: `norm` (a dict, see the module docstring), or (mu, sd) for the residual head. activation: hidden-layer
+    nonlinearity of the plain MLP Drift only (the other architectures keep theirs)."""
+    norm = norm if norm is not None else {"mu": mu, "sd": sd}
+    return ARCHS[arch](p, norm, hidden=hidden, depth=depth, d=d, nhead=nhead, N=N, activation=activation)

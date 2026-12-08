@@ -1,18 +1,25 @@
 """Self-consistent stochastic interpolants for covariance posterior learning.
 
 Implements Algorithm 1 of "Self-Consistent Stochastic Interpolants for Covariance
-Prior and Posterior Learning" (general, matrix-logarithm version):
+Prior and Posterior Learning":
 
   * Wishart channel simulator           C'_e = (1/N) C^{1/2} Z Z^T C^{1/2}          (eq. 2)
-  * log coordinates                     Y = svec(log C)                              (Sec. 3.1)
-  * conditional Brownian interpolant    I_t = (1-t) Y'_e + t Y + sigma (1-t) W_t     (eq. 5)
-                                        R_t = Y - Y'_e - sigma W_t
-  * Follmer sampler                     dY = [(1+t) b(Y,t,Ye) - Y + Ye] dt
-                                             + sigma sqrt(1-t^2) dB                  (eq. 7)
+  * coordinates (SCSIConfig.encoding, a "chart" class):
+      log       Sym   Y = svec(log C)                                    (Sec. 3.1, default)
+      chol      Chol  Y = lower-triangular Cholesky factor of C          (Ye: svec of Ce's lower triangle)
+      spectral  Spec  Y = log-eigenvalues of C, for rotationally invariant priors only (the eigenvectors of a
+                      draw are sampled at the end, given Ce, by an MCMC on the orthogonal group)
+  * interpolant and sampler (SCSIConfig.sampler, class Sampler):
+      sde   conditional Brownian interpolant  I_t = (1-t) Y'_e + t Y + sigma (1-t) W_t     (eq. 5)
+                                              R_t = Y - Y'_e - sigma W_t
+            Follmer sampler                   dY = [(1+t) b(Y,t,Ye) - Y + Ye] dt
+                                                   + sigma sqrt(1-t^2) dB                  (eq. 7, default)
+      ode   straight line from an independent base ~ N(0, ref_sd^2 I): I_t = (1-t) base + t Y, R = Y - base,
+            integrated by dY = b(Y,t,Ye) dt from Y(0) = base (Euler or Ralston)
   * self-consistent EM loop             reconstruct -> re-corrupt -> refit           (Alg. 1)
 
-Everything is batched torch; the SDE lives in raw svec(log) coordinates, the network
-only sees standardised copies of them.
+Everything is batched torch; the interpolant lives in raw chart coordinates, the network
+only sees standardised copies of them (model.py: residual or standardized head).
 """
 from __future__ import annotations
 
@@ -110,6 +117,28 @@ class Sym:
     def decode(self, Y: torch.Tensor) -> torch.Tensor:
         return self.expm(self.svec_inv(Y.to(DT)))
 
+    # ---- common chart interface (Sym, Chol, Spec), used by SCSI ---- #
+    def condition(self, Ce: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
+        """observation Ce -> the network's conditioning input Ye"""
+        return self.encode(Ce, eps0)
+
+    def corrupt(self, C: torch.Tensor, N: int, gen=None) -> torch.Tensor:
+        """clean state (here C) -> observation through the Wishart channel"""
+        return wishart_channel(C, N, gen)
+
+    def pool(self, Y: torch.Tensor):
+        """draws Y of the initial prior -> training targets (Y, clean state)"""
+        return Y, self.decode(Y)
+
+    def bank(self, Y: torch.Tensor):
+        """posterior draws Y -> training targets (Y, clean state); Y re-encoded from its matrix"""
+        C = self.decode(Y)
+        return self.encode(C), C
+
+    def to_matrix(self, Y: torch.Tensor, Ce=None, n_draws=1, gen=None) -> torch.Tensor:
+        """posterior draws Y -> matrices C"""
+        return self.decode(Y)
+
 
 def _safe_cholesky(C: torch.Tensor) -> torch.Tensor:
     """Cholesky with a numerical safety net: C is mathematically guaranteed PD here (it always comes from
@@ -141,6 +170,14 @@ def randn_on(shape, gen: torch.Generator | None, device, dtype=DT) -> torch.Tens
     return torch.randn(*shape, dtype=dtype, generator=gen).to(device)
 
 
+def rand_on(shape, gen: torch.Generator | None, device, dtype=DT) -> torch.Tensor:
+    """Uniform draw on `device`, as randn_on."""
+    device = torch.device(device)
+    if gen is None or gen.device.type == device.type:
+        return torch.rand(*shape, dtype=dtype, generator=gen, device=device)
+    return torch.rand(*shape, dtype=dtype, generator=gen).to(device)
+
+
 def empirical_cov(X: torch.Tensor) -> torch.Tensor:
     """X: (..., d, N) raw samples -> (1/N) X X^T (zero-mean convention of eq. 1)."""
     X = X.to(DT)
@@ -155,6 +192,201 @@ def wishart_channel(C: torch.Tensor, N: int, gen: torch.Generator | None = None)
     Z = randn_on((*C.shape[:-2], d, N), gen, C.device)
     return empirical_cov(L @ Z)
 
+
+class Chol:
+    """Cholesky chart for a fixed dimension d: Y = lower-triangular factor Sigma of C (C = Sigma Sigma^T), flattened.
+    The observation is never decomposed: the network's conditioning input Ye is svec of Ce's lower triangle. The
+    clean state is the factor itself, so the channel needs no further Cholesky (Ce = (1/N) Sigma Z Z^T Sigma^T).
+    Sigma is defined up to column sign flips; canonicalize() makes its diagonal positive."""
+
+    def __init__(self, d: int, device=None):
+        self.d = d
+        self.p = d * (d + 1) // 2
+        device = torch.device(device) if device is not None else torch.device("cpu")
+        self.device = device
+        il = torch.tril_indices(d, d, device=device)
+        self.i0, self.i1 = il[0], il[1]
+        self.scale = torch.where(self.i0 == self.i1, 1.0, math.sqrt(2.0)).to(DT).to(device)
+
+    def flatten(self, Sigma: torch.Tensor) -> torch.Tensor:
+        return Sigma[..., self.i0, self.i1]
+
+    def unflatten(self, y: torch.Tensor) -> torch.Tensor:
+        Sigma = torch.zeros(*y.shape[:-1], self.d, self.d, dtype=y.dtype, device=y.device)
+        Sigma[..., self.i0, self.i1] = y
+        return Sigma
+
+    @staticmethod
+    def canonicalize(Sigma: torch.Tensor) -> torch.Tensor:
+        """flip the columns of Sigma with a negative diagonal entry (C unchanged)"""
+        sign = torch.where(torch.diagonal(Sigma, dim1=-2, dim2=-1) < 0, -1.0, 1.0).to(Sigma.dtype)
+        return Sigma * sign.unsqueeze(-2)
+
+    def encode(self, C: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
+        C = C.to(DT)
+        if eps0 > 0:
+            C = C + eps0 * torch.eye(self.d, dtype=DT, device=C.device)
+        return self.flatten(torch.linalg.cholesky(C))
+
+    def decode(self, Y: torch.Tensor) -> torch.Tensor:
+        Sigma = self.unflatten(Y.to(DT))
+        return Sigma @ Sigma.transpose(-1, -2)
+
+    def condition(self, Ce: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
+        Ce = Ce.to(DT)
+        if eps0 > 0:
+            Ce = Ce + eps0 * torch.eye(self.d, dtype=DT, device=Ce.device)
+        return Ce[..., self.i0, self.i1] * self.scale
+
+    def corrupt(self, Sigma: torch.Tensor, N: int, gen=None) -> torch.Tensor:
+        Sigma = Sigma.to(DT)
+        Z = randn_on((*Sigma.shape[:-2], self.d, N), gen, Sigma.device)
+        return empirical_cov(Sigma @ Z)
+
+    def pool(self, Y: torch.Tensor):
+        Sigma = self.canonicalize(self.unflatten(Y.to(DT)))
+        return self.flatten(Sigma), Sigma
+
+    bank = pool
+
+    def to_matrix(self, Y: torch.Tensor, Ce=None, n_draws=1, gen=None) -> torch.Tensor:
+        return self.decode(Y)
+
+
+class Spec:
+    """Spectral chart for a fixed dimension d, valid only for a rotationally invariant prior (law(C) = law(R C R^T)
+    for every orthogonal R): Y = log-eigenvalues of C (p = d), Ye = log-eigenvalues of Ce. The eigenvalues of Ce
+    given C depend only on the eigenvalues of C, so the EM loop never needs a matrix: the clean state is the
+    eigenvalue vector lam, corrupted by simulating Ce from diag(lam). A matrix is built only for the final draws
+    (to_matrix): C = V_Ce R diag(lam) R^T V_Ce^T, with the relative orientation R drawn, given (lam, eigenvalues of
+    Ce), by a Metropolis-Hastings chain on O(d) (sample_orientation)."""
+
+    def __init__(self, d: int, N: int, orient_steps: int = 30000, orient_step_size: float = 0.2, device=None):
+        self.d = d
+        self.p = d
+        self.N, self.orient_steps, self.orient_step_size = N, orient_steps, orient_step_size
+        self.device = torch.device(device) if device is not None else torch.device("cpu")
+
+    def encode(self, C: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
+        C = C.to(DT)
+        if eps0 > 0:
+            C = C + eps0 * torch.eye(self.d, dtype=DT, device=C.device)
+        return torch.log(torch.linalg.eigvalsh(C).clamp_min(1e-10))
+
+    def condition(self, obs: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
+        """obs: a matrix Ce (..., d, d) or its eigenvalues (..., d)"""
+        if obs.dim() >= 2 and obs.shape[-2:] == (self.d, self.d):
+            return self.encode(obs, eps0)
+        return torch.log((obs.to(DT) + eps0).clamp_min(1e-10))
+
+    def corrupt(self, lam: torch.Tensor, N: int, gen=None) -> torch.Tensor:
+        """eigenvalues lam (..., d) -> eigenvalues of Ce = (1/N) X X^T, X with iid N(0, diag(lam)) columns"""
+        lam = lam.to(DT).clamp_min(1e-10)
+        X = randn_on((*lam.shape[:-1], self.d, N), gen, lam.device) * lam.sqrt().unsqueeze(-1)
+        return torch.linalg.eigvalsh(empirical_cov(X))
+
+    def pool(self, Y: torch.Tensor):
+        lam = torch.exp(Y.to(DT)).clamp_min(1e-10)
+        return torch.log(lam), lam
+
+    bank = pool
+
+    def to_matrix(self, Y: torch.Tensor, Ce: torch.Tensor, n_draws: int = 1, gen=None) -> torch.Tensor:
+        """Y (M*n_draws, d) log-eigenvalue draws, Ce (M, d, d) their observations -> (M*n_draws, d, d)"""
+        lam = torch.exp(Y.to(DT))
+        lam_e, V = torch.linalg.eigh(Ce.to(DT).to(Y.device))                # ascending, as Y's coordinates
+        lam_e, V = lam_e.repeat_interleave(n_draws, 0), V.repeat_interleave(n_draws, 0)
+        R = sample_orientation(lam, lam_e, self.N, self.orient_steps, self.orient_step_size, gen)
+        Vc = V @ R
+        return (Vc * lam.unsqueeze(-2)) @ Vc.transpose(-1, -2)
+
+
+def sample_orientation(lam: torch.Tensor, lam_e: torch.Tensor, N: int, n_steps: int, step_size: float, gen=None):
+    """Relative orientation R in O(d) between the eigenbases of C and Ce, given their eigenvalues lam and lam_e
+    (B, d): Metropolis-Hastings with Givens-rotation proposals (Haar-symmetric), from R = I, targeting
+    p(R) ~ exp(-E(R)), E(R) = N/2 tr(diag(1/lam) R^T diag(lam_e) R) = N/2 sum_i lam_e_i sum_k R_ik^2 / lam_k (the
+    Wishart likelihood tr(C^-1 Ce) term; the prior is rotationally invariant). A proposal rotates rows i and j of R
+    by an angle theta ~ N(0, step_size^2) (the pair (i, j) is the same for the whole batch at a given step), so only
+    the terms of rows i and j enter the energy difference. Returns the last state of each chain, (B, d, d)."""
+    B, d = lam.shape
+    dev = lam.device
+    w, lam_e = 0.5 * N / lam.to(DT), lam_e.to(DT)                        # E(R) = sum_i lam_e_i sum_k R_ik^2 w_k
+    R = torch.eye(d, dtype=DT, device=dev).unsqueeze(1).expand(d, B, d).clone()   # (d, B, d): row i of R is R[i]
+    pi = torch.randint(0, d, (n_steps,), generator=gen, device=gen.device if gen is not None else dev)
+    pj = torch.randint(0, d - 1, (n_steps,), generator=gen, device=pi.device)
+    pairs = torch.stack([pi, pj + (pj >= pi)], 1).tolist()              # uniform ordered pairs i != j
+    blk = 128                                                            # angles and uniforms drawn per block of steps
+    for b0 in range(0, n_steps, blk):
+        nb = min(blk, n_steps - b0)
+        theta = step_size * randn_on((nb, B, 1), gen, dev)
+        cos, sin, logu = torch.cos(theta), torch.sin(theta), torch.log(rand_on((nb, B), gen, dev))
+        for st, (i, j) in enumerate(pairs[b0:b0 + nb]):
+            c, s = cos[st], sin[st]
+            Ri, Rj = R[i], R[j]
+            Ni, Nj = c * Ri - s * Rj, s * Ri + c * Rj
+            dE = lam_e[:, i] * ((Ni * Ni - Ri * Ri) * w).sum(-1) + lam_e[:, j] * ((Nj * Nj - Rj * Rj) * w).sum(-1)
+            accept = (logu[st] < (-dE).clamp(max=0.0)).unsqueeze(-1)
+            R[i], R[j] = torch.where(accept, Ni, Ri), torch.where(accept, Nj, Rj)
+    return R.transpose(0, 1).contiguous()
+
+
+CHARTS = {"log": Sym, "chol": Chol, "spectral": Spec}
+
+
+class Sampler:
+    """Stochastic interpolant used for training and its sampler, kind 'sde' (Follmer bridge anchored at Ye,
+    eqs. 5 and 7) or 'ode' (straight line from an independent base ~ N(0, ref_sd^2 I), Euler or Ralston),
+    integrated with n_steps steps on t in [0, 1]."""
+
+    def __init__(self, kind: str = "sde", n_steps: int = 64, sigma: float = 1.0, method: str = "euler",
+                 ref_sd: float = 1.0):
+        if kind not in ("sde", "ode") or method not in ("euler", "ralston"):
+            raise ValueError("Sampler: kind must be 'sde' or 'ode', method 'euler' or 'ralston'")
+        self.kind, self.n_steps, self.sigma, self.method, self.ref_sd = kind, n_steps, sigma, method, ref_sd
+
+    def interpolate(self, Y: torch.Tensor, Ye: torch.Tensor, gen):
+        """training pairs: clean targets Y and their conditioning Ye (B, p) -> time t (B, 1), state I_t and
+        regression target R (B, p)"""
+        B, p = Y.shape
+        t = torch.rand(B, 1, dtype=DT, generator=gen, device=Y.device)
+        z = torch.randn(B, p, dtype=DT, generator=gen, device=Y.device)
+        if self.kind == "sde":
+            W = torch.sqrt(t) * z
+            I = (1 - t) * Ye + t * Y + self.sigma * (1 - t) * W
+            R = Y - Ye - self.sigma * W
+        else:
+            base = self.ref_sd * z
+            I = (1 - t) * base + t * Y
+            R = Y - base
+        return t, I, R
+
+    @torch.no_grad()
+    def integrate(self, net, ye: torch.Tensor, gen, n_steps: int | None = None) -> torch.Tensor:
+        """one draw Y_1 per row of the conditioning ye (B, p)"""
+        J = n_steps or self.n_steps
+        dt = 1.0 / J
+        dev = ye.device
+        if self.kind == "sde":
+            y = ye.clone()
+            for j in range(J):
+                t = j * dt
+                tt = torch.full((y.shape[0], 1), t, device=dev)
+                b = net(tt, y.float(), ye.float()).to(DT)
+                drift = (1 + t) * b - y + ye
+                g = self.sigma * math.sqrt(max(1 - t * t, 0.0))
+                y = y + drift * dt + g * math.sqrt(dt) * randn_on(y.shape, gen, dev)
+            return y
+        y = self.ref_sd * randn_on(ye.shape, gen, dev)
+        for j in range(J):
+            t = j * dt
+            tt = torch.full((y.shape[0], 1), t, device=dev)
+            v = net(tt, y.float(), ye.float()).to(DT)
+            if self.method == "ralston":                                    # two-stage, second order
+                t2 = torch.full((y.shape[0], 1), t + 2.0 * dt / 3.0, device=dev)
+                v2 = net(t2, (y + (2.0 * dt / 3.0) * v).float(), ye.float()).to(DT)
+                v = 0.25 * v + 0.75 * v2
+            y = y + dt * v
+        return y
 
 
 # --------------------------------------------------------------------------- #
@@ -177,7 +409,16 @@ class SCSIConfig:
     lr: float = 1e-3
     lr_end: float = 1e-4
     n_recon: int = 8            # reconstructions per recorded observation per outer iteration
-    n_sde_steps: int = 64
+    encoding: str = "log"       # chart of the coordinates: 'log' (Sym) | 'chol' (Chol) | 'spectral' (Spec, RI priors only)
+    sampler: str = "sde"        # 'sde' (Follmer) | 'ode' (straight line from an independent base), see Sampler
+    n_steps: int = 64           # integration steps of the sampler
+    ode_method: str = "euler"   # 'ode' only: 'euler' | 'ralston'
+    sigma: float | None = None  # 'sde' only: noise scale of the bridge; None -> kappa * sqrt(2 / N)
+    ref_sd: float | None = None  # 'ode' (and the standardized head's calibration): sd of the base; None -> 1.1 / sqrt(d)
+    head: str = "residual"      # drift output head (model.py): 'residual' (sde only) | 'standardized'
+    refresh_every: int = 0      # 'standardized' only: recalibrate the head every refresh_every outer iterations (0: never)
+    orient_steps: int = 30000   # 'spectral' only: MCMC steps of the eigenvector orientation of each final draw
+    orient_step_size: float = 0.2
     eps0: float = 0.0           # >0 iff N < d
     seed: int = 0
     weight_decay: float = 0.0
@@ -198,8 +439,15 @@ class SCSI:
     def __init__(self, cfg: SCSIConfig):
         self.cfg = cfg
         self.device = torch.device(cfg.device)
-        self.S = Sym(cfg.d, device=self.device)
-        self.sigma = cfg.kappa * math.sqrt(2.0 / cfg.N)
+        if cfg.encoding not in CHARTS or cfg.head not in ("residual", "standardized"):
+            raise ValueError("cfg.encoding must be 'log', 'chol' or 'spectral', cfg.head 'residual' or 'standardized'")
+        if cfg.sampler == "ode" and cfg.head == "residual":
+            raise ValueError("the residual head's exact limit is the Follmer drift's: sampler='ode' needs head='standardized'")
+        self.S = (Spec(cfg.d, cfg.N, cfg.orient_steps, cfg.orient_step_size, device=self.device) if cfg.encoding == "spectral"
+                  else CHARTS[cfg.encoding](cfg.d, device=self.device))
+        self.sigma = cfg.sigma if cfg.sigma is not None else cfg.kappa * math.sqrt(2.0 / cfg.N)
+        self.ref_sd = cfg.ref_sd if cfg.ref_sd is not None else 1.10 / math.sqrt(cfg.d)
+        self.sampler = Sampler(cfg.sampler, cfg.n_steps, self.sigma, cfg.ode_method, self.ref_sd)
         self.gen = torch.Generator().manual_seed(cfg.seed)  # CPU generator: one-off draws (init prior, its pool)
         # device generator for the hot loops (channel noise, t/z in _fit, bank indices, SDE noise): drawing these on
         # the CPU and copying them to the GPU at every step was ~75% of the wall time
@@ -228,9 +476,9 @@ class SCSI:
         frac = min(max((k - start_k) / (end_k - start_k), 0.0), 1.0)
         return lr_min + 0.5 * (lr_max - lr_min) * (1 + math.cos(math.pi * frac))
 
-    # ---- initial sampleable prior: Gaussian in log-coordinates, fitted to the observed Ye ---- #
+    # ---- initial sampleable prior: Gaussian in chart coordinates, fitted to the observed Ye ---- #
     def _fit_init_prior(self, Ye: torch.Tensor):
-        """Sampleable pi_0: Gaussian in log-coordinates.
+        """Sampleable pi_0: Gaussian in chart coordinates (deconv: log chart only).
 
         init='raw'    : mean/cov of the observed Ye (over-dispersed by the sampling noise).
         init='deconv' : moment-matching deconvolution using only the known forward channel: the mean is
@@ -242,6 +490,8 @@ class SCSI:
         Xc = Ye - m
         cov = Xc.T @ Xc / max(len(Ye) - 1, 1)
         if cfg.init == "deconv":
+            if cfg.encoding != "log":
+                raise ValueError("init='deconv' needs encoding='log'")
             for _ in range(3):
                 Cty = S.decode(m).expand(20000, cfg.d, cfg.d)
                 Yn = S.encode(wishart_channel(Cty, cfg.N, self.gen), cfg.eps0)
@@ -280,14 +530,9 @@ class SCSI:
         run = 0.0
         n_skip = 0
         for it in range(steps):
-            Y, C = target_sampler(cfg.batch)                                 # clean targets (B,p), (B,d,d)
-            Ce = wishart_channel(C, cfg.N, self.dgen)
-            Yp = S.encode(Ce, cfg.eps0)                                      # Y'_e
-            t = torch.rand(cfg.batch, 1, dtype=DT, generator=self.dgen, device=self.device)
-            z = torch.randn(cfg.batch, S.p, dtype=DT, generator=self.dgen, device=self.device)
-            W = torch.sqrt(t) * z
-            I = (1 - t) * Yp + t * Y + self.sigma * (1 - t) * W
-            R = Y - Yp - self.sigma * W
+            Y, X = target_sampler(cfg.batch)                                 # clean targets (B,p) and states (log: C)
+            Yp = S.condition(S.corrupt(X, cfg.N, self.dgen), cfg.eps0)       # Y'_e
+            t, I, R = self.sampler.interpolate(Y, Yp, self.dgen)
             pred = net(t.float(), I.float(), Yp.float())
             loss = ((pred - R.float()) ** 2).sum(-1).mean()
             opt.zero_grad(set_to_none=True)
@@ -309,36 +554,28 @@ class SCSI:
             print(f"  [SCSI] warning: skipped {n_skip}/{steps} non-finite steps", flush=True)
         return run, time.time() - t0
 
-    # ---- Follmer SDE sampler (eq. 7) ---- #
+    # ---- posterior draws (Sampler) ---- #
+    @torch.no_grad()
+    def _draw(self, Ce: torch.Tensor, n_draws: int = 1, net: Drift | None = None, n_steps: int | None = None,
+              chunk: int = 20000, gen=None) -> torch.Tensor:
+        """Ce: (M,d,d) observations -> chart coordinates of the draws (M*n_draws,p), on the device."""
+        cfg, S = self.cfg, self.S
+        net = net or self.ema_net
+        net.eval()                                                           # inference: no dropout in the drift
+        gen = gen or self.dgen
+        Ye = S.condition(Ce.to(self.device), cfg.eps0)                       # (M,p)
+        Ye_rep = Ye.repeat_interleave(n_draws, dim=0)                        # (M*n,p)
+        return torch.cat([self.sampler.integrate(net, Ye_rep[s:s + chunk], gen, n_steps)
+                          for s in range(0, Ye_rep.shape[0], chunk)])
+
     @torch.no_grad()
     def sample_posterior(self, Ce: torch.Tensor, n_draws: int = 1, net: Drift | None = None,
                          n_steps: int | None = None, chunk: int = 20000, gen=None) -> torch.Tensor:
         """Ce: (M,d,d) observations -> C draws (M,n_draws,d,d)."""
-        cfg, S = self.cfg, self.S
-        net = net or self.ema_net
-        net.eval()                                                           # inference: no dropout in the SDE drift
         gen = gen or self.dgen
-        J = n_steps or cfg.n_sde_steps
-        Ce = Ce.to(self.device)
-        Ye = S.encode(Ce, cfg.eps0)                                          # (M,p)
-        M = Ye.shape[0]
-        Ye_rep = Ye.repeat_interleave(n_draws, dim=0)                        # (M*n,p)
-        out = []
-        for s in range(0, Ye_rep.shape[0], chunk):
-            ye = Ye_rep[s:s + chunk]
-            y = ye.clone()
-            dt = 1.0 / J
-            for j in range(J):
-                t = j * dt
-                tt = torch.full((y.shape[0], 1), t, device=self.device)
-                b = net(tt, y.float(), ye.float()).to(DT)
-                drift = (1 + t) * b - y + ye
-                g = self.sigma * math.sqrt(max(1 - t * t, 0.0))
-                y = y + drift * dt + g * math.sqrt(dt) * randn_on(y.shape, gen, self.device)
-            out.append(y)
-        Y1 = torch.cat(out)
-        C = S.decode(Y1)
-        return C.reshape(M, n_draws, cfg.d, cfg.d).cpu()
+        Y1 = self._draw(Ce, n_draws, net, n_steps, chunk, gen)
+        C = self.S.to_matrix(Y1, Ce, n_draws, gen)
+        return C.reshape(Ce.shape[0], n_draws, self.cfg.d, self.cfg.d).cpu()
 
     # ---- Algorithm 1 ---- #
     def fit(self, Ce_obs, callback=None, infinite_batch: int | None = None, resume: dict | None = None):
@@ -351,7 +588,7 @@ class SCSI:
            `infinite_batch` is required (and only used) when Ce_obs is a callable.
 
            resume: optional dict to continue a previous run instead of starting from the sampleable-prior
-           init -- {"net_state", "ema_state", "mu", "sd", "gen_state" (optional, this SCSI's own self.gen,
+           init -- {"net_state", "ema_state", "norm" (the head's statistics; or "mu", "sd" for the residual head), "gen_state" (optional, this SCSI's own self.gen,
            CPU ByteTensor), "dgen_state" (optional), "start_k"} as saved by toy_train.py's checkpoint callback. The outer lr ceiling
            is then held at cfg.resume_lr. Skips _fit_init_prior
            and the step-1 fit entirely; the outer loop resumes at start_k+1. Network architecture (hidden/
@@ -362,11 +599,12 @@ class SCSI:
             if not infinite:
                 Ce_cur = Ce_obs.to(DT).to(self.device)                       # finite-data mode: still need this for the loop below
             #Normalizations statistics
-            mu, sd = resume["mu"].to(self.device), resume["sd"].to(self.device)
+            norm = resume.get("norm") or {"mu": resume["mu"], "sd": resume["sd"]}
+            norm = {k: v.to(self.device) for k, v in norm.items()}
             #Load module
-            self.net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
+            self.net = self._make_drift(norm)
             self.net.load_state_dict(resume["net_state"])
-            self.ema_net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
+            self.ema_net = self._make_drift(norm)
             self.ema_net.load_state_dict(resume["ema_state"])
             self.ema_net.eval()
             #Stop-grad operator
@@ -387,24 +625,22 @@ class SCSI:
             else:
                 Ce_cur = Ce_obs.to(DT).to(self.device)
             #Encode observation matrices
-            Ye = S.encode(Ce_cur, cfg.eps0)
-            #Fit an initial prior
+            Ye = S.condition(Ce_cur, cfg.eps0)
+            #Fit an initial prior and draw its pool of training targets (Y, clean state)
             self._fit_init_prior(Ye)
-            # normalisation stats for the network (fixed for the whole run, not updated by EMA during training)
-            mu = Ye.mean(0)
-            sd = Ye.std(0).clamp_min(1e-3)
+            pool0 = S.pool(self._sample_init_prior(cfg.pool_init))
+            # normalisation stats for the network (residual head: fixed for the whole run)
             #Define neural network
-            self.net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
+            norm = self._norm_stats(Ye, pool0[0])
+            self.net = self._make_drift(norm)
             self.net.train()
-            self.ema_net = make_drift(cfg.arch, S.p, mu, sd, hidden=cfg.hidden, depth=cfg.depth, d=S.d, nhead=cfg.nhead, N=cfg.N, activation=cfg.activation).to(self.device)
+            self.ema_net = self._make_drift(norm)
             self.ema_net.load_state_dict(self.net.state_dict())
             self.ema_net.eval()
             for q in self.ema_net.parameters():
                 q.requires_grad_(False)
 
             # step 1: initialise with the sampleable prior pi_0
-            Y0 = self._sample_init_prior(cfg.pool_init)
-            pool0 = (Y0, S.decode(Y0))
             loss, dt = self._fit(self._pool_sampler(pool0), cfg.steps_first, cfg.lr, cfg.lr_end)
             self._log(0, loss, dt, note="init prior")
             if callback:
@@ -418,10 +654,11 @@ class SCSI:
             #Renew the observed matrices
             if infinite:
                 Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)       # brand-new (C, Ce) ensemble this E-step
-            #Sample clean posterior matrices
-            C_rec = self.sample_posterior(Ce_cur, cfg.n_recon).to(self.device)   # (M,R,d,d)
-            C_bank = C_rec.reshape(-1, cfg.d, cfg.d)
-            bank = (S.encode(C_bank), C_bank)                                # clean targets (Y, C)
+            #Sample clean posterior draws
+            bank = S.bank(self._draw(Ce_cur, cfg.n_recon))                   # clean targets (Y, state), (M*R,...)
+            if cfg.head == "standardized" and cfg.refresh_every and k % cfg.refresh_every == 0:
+                norm = self._norm_stats(S.condition(Ce_cur, cfg.eps0), bank[0])
+                self.net.refresh_norm(norm); self.ema_net.refresh_norm(norm)
             t_rec = time.time() - t0
             lr0_k = self._outer_lr0(k)
             lr1_k = lr0_k * (cfg.lr_end / cfg.lr)          # keep the same inner ceiling:floor ratio as cfg.lr/cfg.lr_end
@@ -432,6 +669,20 @@ class SCSI:
             if callback:
                 callback(self, k)
         return self
+
+    def _make_drift(self, norm: dict):
+        cfg = self.cfg
+        return make_drift(cfg.arch, self.S.p, hidden=cfg.hidden, depth=cfg.depth, d=self.S.d, nhead=cfg.nhead, N=cfg.N,
+                          activation=cfg.activation, norm=norm).to(self.device)
+
+    def _norm_stats(self, Ye: torch.Tensor, Y: torch.Tensor) -> dict:
+        """normalisation statistics of the drift's head (model.py), from the conditioning Ye and clean targets Y.
+        standardized: the velocity is calibrated on R = Y - base, base ~ N(0, ref_sd^2 I) (the ode interpolant)."""
+        if self.cfg.head == "residual":
+            return {"mu": Ye.mean(0), "sd": Ye.std(0).clamp_min(1e-3)}
+        R = Y - self.ref_sd * torch.randn(Y.shape, dtype=DT, generator=self.gen).to(self.device)
+        return {"mu_y": Y.mean(0), "sd_y": Y.std(0).clamp_min(1e-3), "mu_ce": Ye.mean(0), "sd_ce": Ye.std(0).clamp_min(1e-3),
+                "velocity_loc": R.mean(0), "velocity_scale": R.std(0).clamp_min(0.08)}
 
     def _log(self, k, loss, dt, note=""):
         """Log training metrics"""

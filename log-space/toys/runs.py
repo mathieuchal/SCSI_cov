@@ -2,8 +2,8 @@
 import os, re
 import torch
 import paths
-from scsi import SCSI, SCSIConfig, Sym
-from model import make_drift
+from scsi import SCSI, SCSIConfig
+from model import make_drift, NORM_KEYS
 
 
 
@@ -26,14 +26,15 @@ def select_toys(toys, data):
 
 
 def load_scsi(toy, path, threads=2):
-    """SC-SI model of a checkpoint (EMA drift net; hidden/depth/arch from the checkpoint) -> (model, k)"""
+    """SC-SI model of a checkpoint (EMA drift net; hidden/depth/arch and the coordinate/sampler options from the
+    checkpoint, defaults: log encoding, sde sampler, residual head) -> (model, k)"""
     z = torch.load(path, map_location="cpu")
     arch, nhead = z.get("arch", "mlp"), z.get("nhead", 8)
     cfg = SCSIConfig(N=toy.N, d=toy.d, kappa=1.0, threads=threads, hidden=z.get("hidden", 256), depth=z.get("depth", 4),
-                     arch=arch, nhead=nhead)
+                     arch=arch, nhead=nhead, **z.get("scsi", {}))
     m = SCSI(cfg)
-    m.ema_net = make_drift(arch, Sym(toy.d).p, z["mu"], z["sd"], hidden=cfg.hidden, depth=cfg.depth, d=toy.d, nhead=nhead,
-                           N=toy.N).to(m.device)
+    m.ema_net = make_drift(arch, m.S.p, hidden=cfg.hidden, depth=cfg.depth, d=toy.d, nhead=nhead, N=toy.N,
+                           norm={k: z[k] for k in NORM_KEYS[cfg.head]}).to(m.device)
     m.ema_net.load_state_dict(z["state"])
     m.ema_net.eval()
     return m, z["k"]

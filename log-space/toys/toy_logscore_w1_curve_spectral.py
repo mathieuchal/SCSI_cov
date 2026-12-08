@@ -1,18 +1,14 @@
-"""Same figure as toy_logscore_w1_curve.py (median-W1 version, heteroskedastic toy left out), with the
-spectral-Follmer SC-SI runs overlaid in green in the IW-RI and iso-diagonal columns: log-score gap to the oracle
-(top) and W1 (bottom). The spectral runs were trained and evaluated in SCSI_cov/spectra-space; only their curves are
-kept here.
+"""Same figure as toy_logscore_w1_curve.py (median-W1 version, heteroskedastic toy left out), with the spectral-chart
+SC-SI runs (paths.SPECTRAL: scsi.Spec, trained by train_spectral.sh) overlaid in green in the IW-RI and iso-diagonal
+columns: log-score gap to the oracle (top) and W1 (bottom), along training. Also writes a summary table at best_k
+(the last checkpoint) of the spectral and production runs, the oracle and IW-ML.
 
-Inputs (results/toys_M=-1/spectra/)
-  {toy}_spectral_follmer_J200000_fullcurve.json   {"checkpoints": {k: mean log-score over the 10 validation pairs}}, J=2e5;
-                                                  iso-diag also has its own "oracle" and "gaps" (on its own pairs)
-  w1_mean_d8_spectral_follmer.json                {toy: {"checkpoints": {k: W1/ref-sd, median over the test tasks, mean
-                                                  over the statistics}}}
-The spectral log-score files hold only the mean over the pairs (no per-pair values), so the green gap is a difference
-of means, not a paired difference, estimated at J=2e5 (the standard curves: J=2e6, paired): the run's own "gaps" when
-present (iso-diag), else mean - mean(oracle of {toy}_logscore.json) (IW-RI: the closed form).
+Inputs (results/toys_M=-1/): the spectral run's {toy}_{paths.SPECTRAL_TAG}_train.json, "val_curve" (log-score
+trajectory on the production runs' validation pairs, at J=2e5: the blue curves are at J=2e6) and "w1_curve_median";
+{toy}_logscore.json and {toy}_W1.json, entries "scsi_{paths.SPECTRAL_TAG}" (best_k, log-score at J=2e6), "scsi",
+"oracle"/"oracle_exact" and "iw_ml". Gap = mean log-score - mean oracle (same pairs: the mean of the paired gaps).
 
-    python toy_logscore_w1_curve_spectral.py     -> figs/logscore_w1_vs_k_d8_spectral.png
+    python toy_logscore_w1_curve_spectral.py     -> figs/logscore_w1_vs_k_d8_spectral.png, figs/toy_spectral_table.txt
 """
 import json
 import numpy as np
@@ -22,28 +18,47 @@ from plotstyle import AQUA
 import paths
 
 GREEN = AQUA
-SP = f"{paths.res_dir('inf')}/spectra"
-SPECTRAL_TOYS = ["iw_ri_d8_inf", "iso_diag_d8_inf"]
+TAG = paths.SPECTRAL_TAG
+SPECTRAL_TOYS = [paths.toy_name(b) for b in paths.SPECTRAL]
 TOYS = [t for t in base.TOYS if t[0] != "hetero_d8_inf"]
 OUT = f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8_spectral.png"
+TABLE = f"{paths.figs_dir('inf')}/toy_spectral_table.txt"
+
+
+def oracle(o):
+    """the oracle entry of a {toy}_logscore.json: the closed form for the conjugate IW toys, else the Monte-Carlo one"""
+    return o["oracle_exact"] if "oracle_exact" in o else o["oracle"]
 
 
 def curves():
-    """{column title: (k log-score, gap to the oracle, k W1, W1)} of the spectral runs"""
-    W1 = json.load(open(f"{SP}/w1_mean_d8_spectral_follmer.json"))
+    """{column title: (k log-score, gap to the oracle, k W1, W1)} of the spectral runs (checkpoints k > 0)"""
     out = {}
     for toy in SPECTRAL_TOYS:
-        sp = json.load(open(f"{SP}/{toy}_spectral_follmer_J200000_fullcurve.json"))
-        if "gaps" in sp:          # gap to the oracle computed by the spectral run itself, on its own validation pairs
-            gaps = {int(k): v for k, v in sp["gaps"].items()}
-        else:                     # no own oracle: subtract the standard run's oracle (same validation pairs assumed)
-            o = json.load(open(f"{base.R}/{toy}_logscore.json"))
-            orc = (o["oracle_exact"] if "oracle_exact" in o else o["oracle"])["mean"]
-            gaps = {int(k): v - orc for k, v in sp["checkpoints"].items()}
-        w1 = W1[toy]["checkpoints"]
-        k_ls, k_w1 = sorted(gaps), sorted(int(k) for k in w1)
-        out[dict(base.TOYS)[toy]] = (k_ls, [gaps[k] for k in k_ls], k_w1, [w1[str(k)] for k in k_w1])
+        tr = json.load(open(f"{base.R}/{toy}_{TAG}_train.json"))
+        orc = oracle(json.load(open(f"{base.R}/{toy}_logscore.json")))["mean"]
+        vc = {int(k): v for k, v in tr["val_curve"].items() if int(k) > 0}
+        w1 = {int(k): v for k, v in tr["w1_curve_median"].items() if int(k) > 0}
+        k_ls, k_w1 = sorted(vc), sorted(w1)
+        out[dict(base.TOYS)[toy]] = (k_ls, [vc[k] - orc for k in k_ls], k_w1, [w1[k] for k in k_w1])
     return out
+
+
+def table():
+    """best_k log-score (J=2e6) and W1 of the spectral and production runs, with the oracle and IW-ML"""
+    rows = []
+    for toy in SPECTRAL_TOYS:
+        L, W = json.load(open(f"{base.R}/{toy}_logscore.json")), json.load(open(f"{base.R}/{toy}_W1.json"))
+        orc = oracle(L)
+        rows.append(f"{toy}  (oracle {'exact' if 'oracle_exact' in L else 'MC'} {orc['mean']:.3f}; log-score gap = method - "
+                    f"oracle, paired se, J={L['J']:.0e}".replace("e+0", "e") + f", {L['n_val']} pairs; W1 / ref sd, mean | median "
+                    f"over the test tasks)")
+        for lab, key in (("SC-SI spectral", f"scsi_{TAG}"), ("SC-SI", "scsi"), ("IW-ML", "iw_ml"), ("oracle floor", "oracle")):
+            ls = L.get(key) if key != "oracle" else None
+            k = f"k={ls['k']}" if ls and "k" in ls else ""
+            gap = "{:+.3f} +- {:.3f}".format(*base.paired(ls, orc)) if ls else ""
+            rows.append(f"  {lab:15s} {k:7s} log-score gap {gap:18s}  W1 {W['mean'][key]['value']:.3f} | {W['median'][key]['value']:.3f}")
+    open(TABLE, "w").write("\n".join(rows) + "\n")
+    print("\n".join(rows)); print("saved", TABLE)
 
 
 def overlay(fig):
@@ -71,3 +86,4 @@ def overlay(fig):
 
 if __name__ == "__main__":
     base.main(out=OUT, agg="median", toys=TOYS, overlay=overlay)
+    table()

@@ -28,9 +28,10 @@ Each setting is defined in one place:
 
 | file | defines |
 |---|---|
-| `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID` |
+| `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID`; the spectral runs (`SPECTRAL`) |
 | `toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
-| `toy_train.py`, `train_inf.sh`, `train_M5000.sh` | training (SC-SI, self-consistent EM) |
+| `scsi.py`, `model.py` | SC-SI: the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral), the sampler (`Sampler`: Föllmer SDE or ODE), the EM loop; the drift networks |
+| `toy_train.py`, `train_inf.sh`, `train_M5000.sh`, `train_spectral.sh` | training (SC-SI, self-consistent EM) |
 | `toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
 | `logscore.py`, `w1.py` | the scoring of each method (oracle, IW-ML, SC-SI), with its sampling seeds |
 | `runs.py` | loading a checkpoint, listing the checkpoints of a run |
@@ -139,9 +140,19 @@ With `--data M5000`, the tables go to `figs_M=5000/`. The figure is drawn for M=
 
 **The paper table** reads `{toy}_logscore.json` and `{toy}_W1.json`, so it reports SC-SI at `best_k`. Its columns are the log-score gap, oracle − method, paired over the 10 pairs, then the six W1 statistics and their average. It writes two tables, W1 median and W1 mean. For the IW toys, the IW-ML gap is the closed-form expected gap `IW_EXACT_EXPECTED` (−0.001), defined in `toy_logscore_w1_curve.py`.
 
-**The spectral figure** (`toy_logscore_w1_curve_spectral.py`) is the `--no_hetero` figure with, in green, the SC-SI runs of the spectral-Föllmer variant in the IW-RI and iso-diagonal columns. These runs were trained and evaluated in [`spectra-space`](../../spectra-space); only their curves are kept here, in `results/toys_M=-1/spectra/`. Their log-score gap is a difference of means at J=2·10⁵, not a paired difference at J=2·10⁶ like the blue curves, because their files hold no per-pair values.
+**The spectral figure** (`toy_logscore_w1_curve_spectral.py`) is the `--no_hetero` figure with, in green, the spectral runs (below) in the IW-RI and iso-diagonal columns; their log-score trajectory is at J=2·10⁵ (the blue curves: J=2·10⁶). It also writes `figs/toy_spectral_table.txt`: at `best_k`, the log-score gap to the oracle (paired, J=2·10⁶) and the W1 of the spectral and production runs, IW-ML and the oracle floor.
 
-Nothing is recomputed in step 4: steps 1–3 produce every number, except the spectral curves.
+Nothing is recomputed in step 4: steps 1–3 produce every number.
+
+## The spectral runs (M=inf)
+
+For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `scsi.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`scsi.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`paths.SPECTRAL_ARGS`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
+
+```bash
+bash train_spectral.sh      # training, log-score (trajectory at J=2e5, best_k at J=2e6) and W1, about 3 h on one GPU
+```
+
+The references are those of the production runs (same pairs and test tasks): `toy_logscore_oracle.py` and `toy_W1_oracle.py` must have run. The evaluation scripts take `--tag spectral_follmer`; the value at `best_k` goes to the entry `scsi_spectral_follmer` of `{toy}_logscore.json` and `{toy}_W1.json`, next to the production run's `scsi`. In the iso-diagonal training, a few gradient steps had a non-finite loss (k=97 and 163, 23 and 21 of 800) and were skipped.
 
 ## Finite data: the M=5000 runs
 

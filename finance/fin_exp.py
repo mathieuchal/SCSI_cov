@@ -324,7 +324,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
 
     cfg = SCSIConfig(N=N, d=d, kappa=1.0, n_outer=args.n_outer, steps_first=args.steps_first, steps_outer=args.steps_outer,
                      seed=args.seed + fi, init="deconv", log_prior_inflate=1.5, threads=args.threads, n_recon=6, device=str(dev),
-                     hidden=args.hidden, depth=args.depth, activation=args.activation, n_sde_steps=args.n_sde_steps)
+                     hidden=args.hidden, depth=args.depth, activation=args.activation, n_steps=args.n_sde_steps)
     model = SCSI(cfg)
     ck_dir = f"results/{TAG}_fold{fi}_ckpt"
     os.makedirs(ck_dir, exist_ok=True)

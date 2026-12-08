@@ -1,0 +1,10 @@
+iw_ri_d8_inf  (oracle exact -130.680; log-score gap = method - oracle, paired se, J=2e6, 10 pairs; W1 / ref sd, mean | median over the test tasks)
+  SC-SI spectral  k=120   log-score gap -0.371 +- 0.175     W1 0.080 | 0.075
+  SC-SI           k=1000  log-score gap -0.267 +- 0.156     W1 0.075 | 0.066
+  IW-ML                   log-score gap +0.027 +- 0.184     W1 0.050 | 0.046
+  oracle floor            log-score gap                     W1 0.057 | 0.054
+iso_diag_d8_inf  (oracle MC -336.704; log-score gap = method - oracle, paired se, J=2e6, 10 pairs; W1 / ref sd, mean | median over the test tasks)
+  SC-SI spectral  k=240   log-score gap -0.037 +- 0.014     W1 0.227 | 0.200
+  SC-SI           k=1000  log-score gap +0.046 +- 0.032     W1 0.221 | 0.183
+  IW-ML                   log-score gap -0.622 +- 0.264     W1 1.980 | 1.910
+  oracle floor            log-score gap                     W1 0.055 | 0.051

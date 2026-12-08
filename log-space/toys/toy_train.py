@@ -14,13 +14,20 @@ Exceptions: iso_diag_d8_inf uses --hidden 1024 (tag mlp_w1024_d4); ar1_d8_inf us
 (tag resnet_w1024_d4) and a third stage, --n_outer 2000 --resume ..._k1000.pt (constant 5e-5, k=1000..2000).
 On --resume the architecture is read from the checkpoint, so --hidden/--arch need not be repeated.
 
+Coordinates and sampler (scsi.py; defaults = the production runs: --encoding log --sampler sde, residual head):
+    --encoding log | chol | spectral (rotationally invariant priors only), --sampler sde | ode, --n_steps,
+    --head residual | standardized (default: residual for sde, standardized for ode), --init deconv | raw
+    (default: deconv for the log encoding, raw otherwise). They are saved in the checkpoints ("scsi") and read
+    back on --resume and by runs.load_scsi.
+
 Outer lr schedule (SCSI._outer_lr0): the k-th outer refit runs its own inner cosine from a ceiling lr0_k down to
 lr0_k*lr_end/lr. A fresh run anneals lr0_k by a cosine from lr*0.5 (k=1) to lr*0.5*lr_outer_floor_ratio (k=n_outer);
 a resumed run holds lr0_k = resume_lr constant (warm restart: 5e-5 sits above the stage-1 floor 1e-5)."""
 import argparse, json, os, time
 import torch
-from scsi import SCSI, SCSIConfig, Sym, wishart_channel
+from scsi import SCSI, SCSIConfig, wishart_channel
 from covutils import posterior_predictive_logscore
+from model import NORM_KEYS
 from toys import make_toy
 import paths
 
@@ -39,6 +46,21 @@ if __name__=='__main__':
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--arch", default="mlp", choices=["mlp", "resnet", "transformer", "structured"], help="SCSIConfig.arch -- drift network architecture")
     ap.add_argument("--nhead", type=int, default=8, help="SCSIConfig.nhead -- attention heads, only used by --arch transformer/structured")
+    ap.add_argument("--encoding", default="log", choices=["log", "chol", "spectral"], help="SCSIConfig.encoding -- chart "
+                     "of the coordinates; 'spectral' is valid only for a rotationally invariant prior")
+    ap.add_argument("--sampler", default="sde", choices=["sde", "ode"], help="SCSIConfig.sampler -- Follmer SDE or "
+                     "straight-line ODE from an independent base")
+    ap.add_argument("--n_steps", type=int, default=64, help="SCSIConfig.n_steps -- integration steps of the sampler")
+    ap.add_argument("--ode_method", default="euler", choices=["euler", "ralston"], help="SCSIConfig.ode_method (ode only)")
+    ap.add_argument("--sigma", type=float, default=None, help="SCSIConfig.sigma -- bridge noise of the sde sampler "
+                     "(default kappa * sqrt(2/N), kappa = 1)")
+    ap.add_argument("--ref_sd", type=float, default=None, help="SCSIConfig.ref_sd -- sd of the ode base (default 1.1/sqrt(d))")
+    ap.add_argument("--head", default=None, choices=["residual", "standardized"], help="SCSIConfig.head -- drift output "
+                     "head (default: residual for sde, standardized for ode)")
+    ap.add_argument("--refresh_every", type=int, default=0, help="SCSIConfig.refresh_every (standardized head only)")
+    ap.add_argument("--init", default=None, choices=["deconv", "raw"], help="SCSIConfig.init -- initial prior "
+                     "(default: deconv for the log encoding, raw otherwise)")
+    ap.add_argument("--orient_steps", type=int, default=30000, help="SCSIConfig.orient_steps (spectral only)")
     ap.add_argument("--n_recon", type=int, default=8)
     ap.add_argument("--batch", type=int, default=1024, help="SCSIConfig.batch")
     ap.add_argument("--lr", type=float, default=1e-3, help="SCSIConfig.lr -- every outer refit starts its (fresh) "
@@ -73,9 +95,12 @@ if __name__=='__main__':
     resume_ckpt = None
     if a.resume:
         resume_ckpt = torch.load(a.resume, map_location="cpu")
-        # the architecture always comes from the checkpoint (it overrides --hidden/--depth/--arch/--nhead)
+        # the architecture always comes from the checkpoint (it overrides --hidden/--depth/--arch/--nhead and the
+        # coordinate/sampler options)
         a.hidden, a.depth = resume_ckpt.get("hidden", a.hidden), resume_ckpt.get("depth", a.depth)
         a.arch, a.nhead = resume_ckpt.get("arch", a.arch), resume_ckpt.get("nhead", a.nhead)
+        for k, v in resume_ckpt.get("scsi", {}).items():
+            setattr(a, k, v)
         if resume_ckpt.get("outer_gen_state") is not None:
             g.set_state(resume_ckpt["outer_gen_state"])                     # continue the SAME training-data stream, not a fresh replay
         print(f"resuming from {a.resume}: k={resume_ckpt['k']}  hidden={a.hidden}  depth={a.depth}", flush=True)
@@ -94,11 +119,14 @@ if __name__=='__main__':
     C_val = toy.sample_prior(a.n_val, g);
     Ce_cal = wishart_channel(C_val, N, g); Ce_val = wishart_channel(C_val, N, g)
     del C_val
+    a.head = a.head or ("residual" if a.sampler == "sde" else "standardized")
+    a.init = a.init or ("deconv" if a.encoding == "log" else "raw")
+    SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "refresh_every", "orient_steps")
     cfg = SCSIConfig(N=N, d=d, kappa=1.0, n_outer=a.n_outer, steps_first=a.steps_first, steps_outer=a.steps_outer, seed=a.seed,
-                     init="deconv", log_prior_inflate=1.5, threads=a.threads, n_recon=a.n_recon, hidden=a.hidden, depth=a.depth,
+                     init=a.init, log_prior_inflate=1.5, threads=a.threads, n_recon=a.n_recon, hidden=a.hidden, depth=a.depth,
                      arch=a.arch, nhead=a.nhead,
                      lr=a.lr, lr_end=a.lr_end, lr_outer_floor_ratio=a.lr_outer_floor_ratio,
-                     batch=a.batch, resume_lr=a.resume_lr, device=a.device)
+                     batch=a.batch, resume_lr=a.resume_lr, device=a.device, **{k: getattr(a, k) for k in SCSI_OPTS})
     model = SCSI(cfg)
     CK = [k for k in (0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300,
                        320, 340, 360, 380, 400, 420, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620, 640, 660, 680, 700,
@@ -115,7 +143,6 @@ if __name__=='__main__':
         best = (prev["best_k"], val.get(prev["best_k"], -1e30))
     else:
         val, best = {}, (None, -1e30)
-    S_ = Sym(d)
 
     #define callbacks
     def cb(m, k):
@@ -135,8 +162,9 @@ if __name__=='__main__':
             e0, n0 = m.ema_net, m.net
             # every checkpoint (trajectory analysis, and a resume point): net + ema_net + generator states, so
             # training can be continued later (--resume) instead of restarted from the sampleable-prior init.
-            torch.save({"state": e0.state_dict(), "net_state": n0.state_dict(), "mu": e0.mu.clone(), "sd": e0.sd.clone(),
+            torch.save({"state": e0.state_dict(), "net_state": n0.state_dict(), **e0.norm_state(),   # head stats (mu, sd)
                         "k": k, "N": N, "d": d, "hidden": a.hidden, "depth": a.depth, "arch": a.arch, "nhead": a.nhead,
+                        "scsi": {o: getattr(cfg, o) for o in SCSI_OPTS},
                         "lr_outer": m.lr_outer,
                         "gen_state": m.gen.get_state(), "dgen_state": m.dgen.get_state(), "outer_gen_state": g.get_state()},
                        f"{a.out_dir}/{stem}_k{k}.pt")
@@ -147,7 +175,7 @@ if __name__=='__main__':
     resume_kwargs = {}
     if resume_ckpt is not None:
         resume_kwargs["resume"] = {"net_state": resume_ckpt["net_state"], "ema_state": resume_ckpt["state"],
-                                    "mu": resume_ckpt["mu"], "sd": resume_ckpt["sd"],
+                                    "norm": {k: resume_ckpt[k] for k in NORM_KEYS[cfg.head]},
                                     "gen_state": resume_ckpt.get("gen_state"), "dgen_state": resume_ckpt.get("dgen_state"),
                                     "start_k": resume_ckpt["k"]}
 
@@ -156,8 +184,8 @@ if __name__=='__main__':
     # _model.pt is written once, at the end, from the selected checkpoint's EMA net (same content as the per-improvement
     # write it replaces). The selected _k{k}.pt may come from an earlier invocation when resuming; it is still on disk.
     zb = torch.load(f"{a.out_dir}/{stem}_k{best[0]}.pt", map_location="cpu")
-    torch.save({"state": zb["state"], "mu": zb["mu"], "sd": zb["sd"], "k": zb["k"], "N": zb["N"], "d": zb["d"],
-                "hidden": zb["hidden"], "depth": zb["depth"], "arch": zb["arch"], "nhead": zb["nhead"]},
+    torch.save({"state": zb["state"], **{k: zb[k] for k in NORM_KEYS[cfg.head]}, "k": zb["k"], "N": zb["N"], "d": zb["d"],
+                "hidden": zb["hidden"], "depth": zb["depth"], "arch": zb["arch"], "nhead": zb["nhead"], "scsi": zb.get("scsi", {})},
                f"{a.out_dir}/{stem}_model.pt")
     # val_curve_orig: the callback's validation log-score per checkpoint ({k: mean over val_curve_orig_n_val pairs of
     # log (1/J) sum_j p(Ce_val | C_j), J = val_curve_orig_J posterior draws}), best_k, training time, M, N, d
