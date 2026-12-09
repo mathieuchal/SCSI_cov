@@ -92,8 +92,9 @@ python toy_logscore_scsi.py   > ../logs/logscore_scsi.log 2>&1     # SC-SI: traj
 For the M=5000 runs, the same commands with `--data M5000`. This also holds for steps 3 and 4.
 
 The predictive log-score of a method is `log (1/J) Σ_j p(Ce_val | C_j)`, with `C_j` drawn from its posterior given `Ce_cal`, averaged over 10 validation pairs (`Ce_cal`, `Ce_val`) that share a latent C. Every method is scored on the same pairs with the same J = 2·10⁶ draws, so the gap to the oracle is paired pair by pair. The pairs are defined in `toy_data.py`:
-- M=inf: the first draws of `Generator(1000+seed)` (the stream of `toy_train.py`'s former validation pairs), one set for both roles;
-- finite data: independent pairs, `Generator(2000)` to select `best_k` and `Generator(2001)` to report it, so the reported value carries no selection bias.
+- each pair set is drawn from `Generator(seed)`, and its seed is recorded in the results file and read back from it, so that every method written to a file is scored on the same pairs (a new file takes `--select_seed` / `--report_seed`, default 2000 / 2001);
+- M=inf: the versioned files use seed 1000 for both roles, one set (`best_k` is the last checkpoint: no selection);
+- finite data: independent pairs, seed 2000 to select `best_k` and 2001 to report it, so the reported value carries no selection bias.
 
 `toy_logscore_oracle.py` scores the oracle (Monte Carlo, by direct draws or HMC, plus the closed form `oracle_exact` for the IW toys) and IW-ML (an inverse-Wishart prior fitted by maximum likelihood). `toy_logscore_scsi.py` then:
 1. scores SC-SI on the checkpoints of `--ks`: `grid` (the default for M=inf, the checkpoints of `paths.GRID`), `all` (the default for finite data), `best`, or a list;
@@ -102,8 +103,8 @@ The predictive log-score of a method is `log (1/J) Σ_j p(Ce_val | C_j)`, with `
 
 | file | content |
 |---|---|
-| `{toy}_logscore.json` | `toy`, `n_val`, `J`, `N`, `d`, `val_seed` (null = replayed pairs), `oracle` (and `oracle_exact`), `iw_ml`, `scsi` = {`tag`, `k`=best_k, `mean`, `se`, `per_task`, `ess`, `sec`} |
-| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed`; with finite data also `val_ref` (oracle and IW-ML on the selection pairs) |
+| `{toy}_logscore.json` | `toy`, `n_val`, `J`, `N`, `d`, `val_seed` (seed of the pairs), `oracle` (and `oracle_exact`), `iw_ml`, `scsi` = {`tag`, `k`=best_k, `mean`, `se`, `per_task`, `ess`, `sec`} |
+| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed`; when the selection pairs differ from the report pairs (finite data) also `val_ref` (oracle and IW-ML on the selection pairs) |
 
 A point of the trajectory costs about one GPU minute.
 

@@ -10,21 +10,22 @@ IW-ML) are scored on the SAME pairs at the same J by toy_logscore_oracle.py; the
        checkpoint, set by toy_train.py), unchanged
   3. report pairs: the run at best_k -> {toy}_logscore.json "scsi" (with --tag: "scsi_{tag}") {tag, k, mean, se, per_task, ess, sec}, next to
        the references. M=inf: the report pairs are the selection pairs, so best_k is scored once for both.
-Resumable: checkpoints already in val_curve, and a "scsi" entry already at (tag, best_k), are skipped. A file computed
-with another (J, n_val, val_seed) raises.
+The pairs' seed of each file is read from it (a new file: --select_seed / --report_seed). Resumable: checkpoints
+already in val_curve, and a "scsi" entry already at (tag, best_k), are skipped. A file computed with another (J, n_val)
+raises.
 
 --ks: 'grid' (paths.GRID, the production grid, M=inf default), 'all' (every checkpoint on disk, finite
 data and spectral-run default), a comma list, or 'best' (no trajectory: only the value at best_k); best_k is always scored.
 
-    python toy_logscore_scsi.py                                 # the M=inf runs, J=2e6, 10 replayed pairs
+    python toy_logscore_scsi.py                                 # the M=inf runs, J=2e6, 10 pairs
     python toy_logscore_scsi.py --data M5000                    # the M=5000 runs: trajectory, best_k, report
     python toy_logscore_scsi.py --data M5000 --J 200000 --no_report   # a trajectory at reduced budget only
 """
 import argparse, json, os, time
 from backend.toys import make_toy
 from evaluation.logscore import log_score_scsi
-from evaluation.toy_data import val_pairs, val_seed
-from toy_logscore_oracle import check_key, common_args, setup
+from evaluation.toy_data import val_pairs
+from toy_logscore_oracle import check_key, common_args, pair_seed, setup
 from evaluation.runs import checkpoints, select_toys
 import paths
 
@@ -47,7 +48,10 @@ if __name__ == "__main__":
         tr_path, ls_path = f"{R}/{stem}_train.json", f"{R}/{name}_logscore.json"
         tr = json.load(open(tr_path))
         save_tr = lambda: json.dump(tr, open(tr_path, "w"), indent=1)
-        shared = val_seed(toy, "select") == val_seed(toy, "report")
+        doc = json.load(open(ls_path)) if os.path.exists(ls_path) else {}
+        doc = doc or {"toy": name, "N": toy.N, "d": toy.d}             # new file: J, n_val, val_seed set by check_key
+        seed_sel, seed_rep = pair_seed(tr, "val_curve_", a.select_seed), pair_seed(doc, "", a.report_seed)
+        shared = seed_sel == seed_rep
         t_toy = time.time()
         if not argmax and a.ks != "best":
             ks = sorted({*ks, tr["best_k"]})                       # M=inf: best_k is known, on the trajectory too
@@ -55,14 +59,14 @@ if __name__ == "__main__":
 
         # 1. trajectory, selection pairs
         if ks:
-            check_key(tr, (a.J, a.n_val, val_seed(toy, "select")), "val_curve_", tr_path)
+            check_key(tr, (a.J, a.n_val, seed_sel), "val_curve_", tr_path)
             vc = {int(k): v for k, v in tr.get("val_curve", {}).items()}
             pt = {int(k): v for k, v in tr.get("val_curve_per_task", {}).items()}
             todo = [k for k in ks if k not in vc]
             print(f"--- {stem}: trajectory, {len(ks)} checkpoints ({len(todo)} to score), selection pairs "
-                  f"(val_seed {val_seed(toy, 'select')}), J={a.J}", flush=True)
+                  f"(val_seed {seed_sel}), J={a.J}", flush=True)
             if todo:
-                Ce_cal, Ce_val = val_pairs(toy, "select", a.n_val, a.seed, device)
+                Ce_cal, Ce_val = val_pairs(toy, a.n_val, seed_sel, device)
             for k in todo:
                 e = entries[k] = log_score_scsi(toy, f"{R}/{stem}_k{k}.pt", Ce_cal, Ce_val, a.J, device, a.threads, a.chunk)
                 vc[k], pt[k] = e["mean"], e["per_task"]
@@ -84,14 +88,12 @@ if __name__ == "__main__":
         # 3. report pairs: the run at best_k
         if a.no_report:
             continue
-        doc = json.load(open(ls_path)) if os.path.exists(ls_path) else {}
-        doc = doc or {"toy": name, "N": toy.N, "d": toy.d}             # new file: J, n_val, val_seed set by check_key
-        check_key(doc, (a.J, a.n_val, val_seed(toy, "report")), "", ls_path)
+        check_key(doc, (a.J, a.n_val, seed_rep), "", ls_path)
         if (doc.get(ekey, {}).get("tag"), doc.get(ekey, {}).get("k")) != (tag, best_k):
             if shared and best_k in entries:
                 e = entries[best_k]
             else:
-                Ce_cal, Ce_val = val_pairs(toy, "report", a.n_val, a.seed, device)
+                Ce_cal, Ce_val = val_pairs(toy, a.n_val, seed_rep, device)
                 e = log_score_scsi(toy, f"{R}/{stem}_k{best_k}.pt", Ce_cal, Ce_val, a.J, device, a.threads, a.chunk)
             doc[ekey] = {"tag": tag, "k": best_k} | e
             print(f"  report: scsi k={best_k} {e['mean']:.3f}" + (f"  (- oracle {e['mean'] - doc['oracle']['mean']:+.3f})"

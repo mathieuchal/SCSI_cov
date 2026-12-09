@@ -112,7 +112,7 @@
   ],
   "sec": 64.59809517860413
  },
- "val_seed": null,
+ "val_seed": 1000,
  "scsi_spectral_follmer": {
   "tag": "spectral_follmer",
   "k": 120,

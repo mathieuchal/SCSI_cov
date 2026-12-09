@@ -4,20 +4,20 @@ all score the same pairs or test tasks and fit the same IW-ML baseline.
 
 Test tasks of W1: make_testset, 128 (C, Ce) from Generator(777).
 
-Validation pairs (Ce_cal, Ce_val) of the log-score: n_val latent C from the prior, two noisy observations each. Two
-roles: "select" (the trajectory along training and, with finite data, the choice of best_k) and "report" (the value at
-best_k in {toy}_logscore.json, read by the tables). val_seed(toy, role):
-  M=inf  : None for both roles = the first draws of Generator(1000+seed), the stream of toy_train.py's former
-           validation pairs (up to tag pre-callback-removal). One set: trajectory and report share it.
-  finite : independent pairs, Generator(2000) to select, Generator(2001) to report, so the reported value carries no
-           selection bias. (To move M=inf to independent pairs as well, give it SEEDS here.)
+Validation pairs (Ce_cal, Ce_val) of the log-score: val_pairs(toy, n_val, seed), n_val latent C from the prior and
+two noisy observations each, from Generator(seed). Two roles: "select" (the trajectory along training and, with finite
+data, the choice of best_k) and "report" (the value at best_k in {toy}_logscore.json, read by the tables). The seed of
+each role is recorded in its results file ("val_curve_val_seed" in the run's _train.json, "val_seed" in
+{toy}_logscore.json) and read back from it, so that every method of a file is scored on the same pairs; a new file
+takes the scripts' --select_seed / --report_seed (default 2000 / 2001: independent sets, the reported value carries
+no selection bias). The versioned M=inf files use 1000 for both roles (one set; best_k is the last checkpoint).
 
 IW-ML fit ensemble:
   W1 (toy_W1_oracle.py)         : Generator(1000+seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
                                   or m_inf=5000 for M=inf; fit cached in {toy}_iwfit_ref.pt
   log-score, finite             : the same (same cache)
-  log-score, M=inf              : the m_inf Ce that follow these pairs in Generator(1000+seed), fitted afresh on
-                                  the GPU -- kept as computed for the paper (it differs from the W1 fit ensemble)
+  log-score, M=inf              : the m_inf Ce that follow the report pairs in Generator(report seed), fitted afresh
+                                  on the GPU -- kept as computed for the paper (it differs from the W1 fit ensemble)
 """
 import os
 import torch
@@ -25,7 +25,6 @@ from backend.linalg import wishart_channel
 from backend.covutils import IWPrior
 import paths
 
-SEEDS = {"select": 2000, "report": 2001}           # independent validation pairs (finite data)
 M_INF = 5000                                       # IW-ML fit ensemble size for M=inf (toy_train's E-step batch)
 
 
@@ -36,24 +35,14 @@ def make_testset(toy, n=128, seed=777):
     return C, wishart_channel(C, toy.N, g)
 
 
-def val_seed(toy, role):
-    """generator seed of the validation pairs of a role, None = the first draws of Generator(1000+seed) (M=inf)"""
-    assert role in SEEDS, role
-    return None if toy.M == -1 else SEEDS[role]
-
-
 def _pairs(toy, n_val, gen, device):
     C = toy.sample_prior(n_val, gen)
     return wishart_channel(C, toy.N, gen).to(device), wishart_channel(C, toy.N, gen).to(device)
 
 
-def val_pairs(toy, role, n_val=10, seed=0, device="cpu"):
-    """(Ce_cal, Ce_val) of a role (see the module docstring)"""
-    vs = val_seed(toy, role)
-    if vs is not None:
-        return _pairs(toy, n_val, torch.Generator().manual_seed(vs), device)
-    assert toy.M == -1, "replayed pairs of finite-data runs would need toy_train.py's C_tr draw first"
-    return _pairs(toy, n_val, torch.Generator().manual_seed(1000 + seed), device)
+def val_pairs(toy, n_val, seed, device="cpu"):
+    """(Ce_cal, Ce_val): n_val validation pairs from Generator(seed) (see the module docstring)"""
+    return _pairs(toy, n_val, torch.Generator().manual_seed(seed), device)
 
 
 def fit_iw_cached(Ce_tr, N, cache, iters=800):
@@ -77,10 +66,11 @@ def iwml_w1(toy, seed=0, m_inf=M_INF):
     return fit_iw_cached(Ce_tr, toy.N, f"{paths.res_dir(toy.name)}/{toy.name}_iwfit_ref.pt")
 
 
-def iwml_logscore_fit(toy, n_val=10, seed=0, device="cpu", m_inf=M_INF):
-    """IW-ML of the log-score (see the module docstring)"""
+def iwml_logscore_fit(toy, n_val, pair_seed, seed=0, device="cpu", m_inf=M_INF):
+    """IW-ML of the log-score (see the module docstring): finite data, that of W1 (training seed `seed`); M=inf, fitted
+    on the m_inf Ce drawn after the n_val report pairs from Generator(pair_seed)"""
     if toy.M != -1:
         return iwml_w1(toy, seed)
-    g = torch.Generator().manual_seed(1000 + seed)
-    _pairs(toy, n_val, g, device)                                        # replay: the pairs come first in the stream
+    g = torch.Generator().manual_seed(pair_seed)
+    _pairs(toy, n_val, g, device)                                        # the pairs come first in the stream
     return IWPrior(wishart_channel(toy.sample_prior(m_inf, g), toy.N, g).to(device), toy.N, iters=800)

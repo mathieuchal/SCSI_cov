@@ -6,7 +6,7 @@
  "d": 8,
  "val_curve_J": 200000,
  "val_curve_n_val": 10,
- "val_curve_val_seed": null,
+ "val_curve_val_seed": 1000,
  "val_curve": {
   "0": -339.5490617760168,
   "2": -338.4376980243951,
