@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 from .linalg import DT, wishart_channel
-from .covutils import sample_iw
+from .baselines import sample_iw
 
 
 class Toy(ABC):

@@ -11,7 +11,7 @@
   (b)        : mean log(realised variance / OAS) by tercile of market volatility
 
 Market-volatility terciles: trailing 63-day realised volatility of the equal-weight portfolio of all industries at the
-forecast origin (no look-ahead), terciles over the test months. 95% CI: month-block bootstrap (covutils.bootstrap_ci,
+forecast origin (no look-ahead), terciles over the test months. 95% CI: month-block bootstrap (backend.scores.bootstrap_ci,
 1000 resamples, seed 0). Bold: best point estimate per column (lowest log ratio; coverage closest to the nominal 80%;
 highest gain).
 
@@ -26,7 +26,7 @@ import numpy as np, pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "log-space", "toys"))
-from backend.covutils import bootstrap_ci
+from backend.scores import bootstrap_ci
 
 RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"
 RES = os.path.join(HERE, "results")

@@ -8,7 +8,7 @@ next 21 days, on:
 - the coverage of the predictive intervals;
 - the predictive log-scores.
 
-The model, sampler and scores are in `../log-space/toys/backend` (`scsi.py`, `charts.py`, `linalg.py`, `model.py`, `covutils.py`, `plotstyle.py`),
+The model, sampler and scores are in `../log-space/toys/backend` (`scsi.py`, `charts.py`, `linalg.py`, `model.py`, `baselines.py`, `scores.py`, `plotstyle.py`),
 which the scripts import. Setup: see `../log-space/toys/README.md` (venv in `../log-space/.venv`; a CUDA GPU is
 needed for step 1, not for the others). All commands are run from `finance/`, and logs go to `../log-space/logs/`.
 
@@ -88,7 +88,7 @@ Both scripts only read the files of step 1 (and, for the tables, the data of ste
 bootstrap intervals with a fixed seed.
 
 The baselines are the sample covariance, OAS, LW-NLS (Ledoit–Wolf analytical nonlinear shrinkage), RIE (BBP), the rotationally invariant
-estimator of Bun, Bouchaud and Potters (`covutils.rie_shrink`, Algorithm 1 of Physics Reports 666
+estimator of Bun, Bouchaud and Potters (`baselines.rie_shrink`, Algorithm 1 of Physics Reports 666
 (2017) with the inverse-Wishart regularisation; when the smallest eigenvalue is above the Marchenko–Pastur edge, a case
 the algorithm does not cover, the null correction is applied, `fallback="null"`) and the IW-ML conjugate posterior.
 

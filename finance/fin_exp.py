@@ -15,14 +15,15 @@ import numpy as np, pandas as pd
 import sys
 import torch
 
-# shared code: scsi / model / covutils (and plotstyle) are the single copies maintained in log-space/toys
+# shared code: the SC-SI backend (scsi, model, baselines, scores, plotstyle...) is the single copy in log-space/toys/backend
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
 from backend.scsi import SCSI, SCSIConfig
 from backend.charts import Sym
 from backend.linalg import DT, safe_eigvalsh, empirical_cov
 from backend.model import make_drift
-from backend.covutils import (IWPrior, oas_shrink, nls_shrink, rie_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit, daily_return_logscore, daily_t_logscore,
-                      coverage_from_pit, bootstrap_ci, worst_case_pit_ks)
+from backend.baselines import IWPrior, oas_shrink, nls_shrink, rie_shrink
+from backend.scores import (wishart_logscore, posterior_predictive_logscore, directional_pit, daily_logscore,
+                            coverage_from_pit, bootstrap_ci, worst_case_pit_ks)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--d", type=int, default=12)
@@ -229,8 +230,8 @@ def calibrate_neff(rng):
 
 def block_scores(Cs, Rf, Fwd, nu, NfE):
     """per case and per draw, log-densities of a block of draws Cs (M,B,d,d): Student-t and Gaussian daily (M,B,T), and
-    the tempered (N_forward) Wishart log-score of the forward window (M,B), with the constants of covutils'
-    daily_t_logscore, daily_return_logscore and posterior_predictive_logscore"""
+    the tempered (N_forward) Wishart log-score of the forward window (M,B), with the constants of backend.scores'
+    daily_logscore and posterior_predictive_logscore"""
     L = torch.linalg.cholesky(Cs)
     z = torch.linalg.solve_triangular(L, Rf.unsqueeze(1).expand(-1, Cs.shape[1], -1, -1).transpose(-1, -2), upper=False)
     maha = (z ** 2).sum(-2)
@@ -317,7 +318,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     if Cal_val is not None:
         Rf_val = torch.tensor(np.stack([R[e + 1: e + 1 + NF][:, b_val[b]] for b, e in meta_val]), dtype=DT, device=dev)
         _oas_val = oas_shrink(Cal_val, N)[:, None]
-        nu_curve = {nu: float(daily_t_logscore(Rf_val, _oas_val, nu).mean()) for nu in NU_GRID}
+        nu_curve = {nu: float(daily_logscore(Rf_val, _oas_val, nu).mean()) for nu in NU_GRID}
         NU_HAT[fi] = max(NU_GRID, key=nu_curve.get)
     else:
         NU_HAT[fi] = NU_DEFAULT
@@ -402,7 +403,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
                                            depth=zk.get("depth", args.depth), activation=zk.get("activation", args.activation)).to(dev)
                 model.ema_net.load_state_dict(zk["state"]); model.ema_net.eval()
                 Cs_v = model.sample_posterior(Cal_val, 256, gen=torch.Generator(device=dev).manual_seed(1)).to(dev)
-                tsc[k] = float(daily_t_logscore(Rf_val, Cs_v, NU_HAT[fi]).mean())
+                tsc[k] = float(daily_logscore(Rf_val, Cs_v, NU_HAT[fi]).mean())
             dd[key] = tsc; json.dump(dd, open(val_json, "w"))
         TSEL[fi] = {int(k): v for k, v in dd[key].items()}
         print("    validation Student-t daily log-score by k: " + " ".join(f"{k}:{v:.4f}" for k, v in sorted(TSEL[fi].items())), flush=True)
@@ -500,8 +501,8 @@ for fi, (y0, y1) in enumerate(fold_bounds):
         ll_scores[nm].append(l_w.cpu().numpy()); dl_scores[nm].append(l_g.cpu().numpy()); dt_scores[nm].append(l_t.cpu().numpy())
     for nm, Cs in (("SCM", Cal[:, None]), ("OAS shrinkage", est["OAS shrinkage"][:, None]),
                    ("LW nonlinear shrinkage", est["LW nonlinear shrinkage"][:, None]), ("BBP", est["BBP"][:, None])):
-        dl_scores[nm].append(daily_return_logscore(Rf, Cs).cpu().numpy())
-        dt_scores[nm].append(daily_t_logscore(Rf, Cs, NU_HAT[fi]).cpu().numpy())
+        dl_scores[nm].append(daily_logscore(Rf, Cs).cpu().numpy())
+        dt_scores[nm].append(daily_logscore(Rf, Cs, NU_HAT[fi]).cpu().numpy())
     # calibration of forward directional variances (assets + equal-weight)
     ew = torch.ones(1, d, dtype=DT, device=dev) / math.sqrt(d)
     dirs = torch.cat([torch.eye(d, dtype=DT, device=dev), ew], 0)

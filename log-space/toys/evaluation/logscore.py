@@ -1,7 +1,7 @@
 """Predictive log-score of posterior samplers on validation pairs (Ce_cal, Ce_val) that share a latent C.
 
 Score of a posterior sampler q:  mean over pairs of  log (1/J) sum_j p(Ce_val | C_j),  C_j ~ q(. | Ce_cal),
-with p the Wishart channel up to C-independent terms (covutils.wishart_logscore, which takes the full covariance C).
+with p the Wishart channel up to C-independent terms (scores.wishart_logscore, which takes the full covariance C).
 The log-mean-exp of J draws is biased low, by an amount that depends on the sampler, so every method is scored at the
 SAME J on the SAME pairs. For the conjugate IW toys the predictive density is also available in closed form.
 
@@ -13,7 +13,8 @@ and toy_logscore_scsi.py.
 import math, time
 import torch
 from backend.linalg import DT
-from backend.covutils import wishart_logscore, iw_marginal_logpdf, log_mvgamma
+from backend.baselines import iw_marginal_logpdf, log_mvgamma
+from backend.scores import posterior_predictive_logscore
 from backend.toys import IWToy
 from .runs import load_scsi
 
@@ -24,11 +25,8 @@ def mc_logscore(Ce_val, N, Cs, device, chunk=50000):
     M, J = Cs.shape[:2]
     ls, ess = torch.empty(M, dtype=DT), torch.empty(M, dtype=DT)
     for i in range(M):
-        cv = Ce_val[i:i + 1].to(device, DT)
-        s = torch.cat([wishart_logscore(cv, N, Cs[i:i + 1, j:j + chunk].to(device, DT))[0] for j in range(0, J, chunk)])
-        lse = torch.logsumexp(s, 0)
-        ls[i] = (lse - math.log(J)).cpu()
-        ess[i] = torch.exp(2 * lse - torch.logsumexp(2 * s, 0)).cpu()
+        l, e = posterior_predictive_logscore(Ce_val[i:i + 1].to(device, DT), N, Cs[i:i + 1], chunk, with_ess=True)
+        ls[i], ess[i] = l[0].cpu(), e[0].cpu()
     return ls, ess
 
 
@@ -79,7 +77,7 @@ def log_score_oracle(toy, Ce_cal, Ce_val, J, device, hmc_chains=2000, warmup=150
 
 
 def log_score_iwml(iw, Ce_cal, Ce_val, J, device):
-    """IW-ML baseline: posterior draws of a fitted covutils.IWPrior (the caller chooses its fit ensemble)."""
+    """IW-ML baseline: posterior draws of a fitted baselines.IWPrior (the caller chooses its fit ensemble)."""
     gi = torch.Generator().manual_seed(4322); t0 = time.time()
     ls, ess = _per_pair(Ce_cal, Ce_val, iw.N, lambda i: iw.sample_posterior(Ce_cal[i:i + 1], J, gen=gi), device)
     return _entry(ls, ess, t0)

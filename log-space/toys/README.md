@@ -34,7 +34,7 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 | `backend/toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
 | `backend/scsi.py`, `charts.py`, `sampler.py`, `model.py`, `linalg.py` | SC-SI: the EM loop (`SCSI`, `SCSIConfig`); the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral); the sampler (`Sampler`: Föllmer SDE or ODE); the drift networks (`DriftNet`); the Wishart channel and linear algebra |
 | `toy_train.py`, `train_inf.sh`, `train_M5000.sh`, `train_spectral.sh` | training (SC-SI, self-consistent EM) |
-| `backend/covutils.py`, `backend/plotstyle.py` | IW-ML, point estimators and scores; the figure style (also used by `finance/`) |
+| `backend/baselines.py`, `backend/scores.py`, `backend/plotstyle.py` | the baselines (IW-ML, OAS, LW-NLS, RIE), the scores and calibration; the figure style (also used by `finance/`) |
 | `evaluation/toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
 | `evaluation/logscore.py`, `evaluation/w1.py` | the scoring of each method (oracle, IW-ML, SC-SI), with its sampling seeds |
 | `evaluation/runs.py` | loading a checkpoint, listing the checkpoints of a run |
