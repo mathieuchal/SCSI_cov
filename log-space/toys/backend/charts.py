@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 
 import torch
 
-from .linalg import DT, empirical_cov, rand_on, randn_on, wishart_channel
+from .linalg import DT, draw_on, empirical_cov, wishart_channel
 
 
 class Chart(ABC):
@@ -161,7 +161,7 @@ class Chol(Chart):
 
     def corrupt(self, Sigma: torch.Tensor, N: int, gen=None) -> torch.Tensor:
         Sigma = Sigma.to(DT)
-        Z = randn_on((*Sigma.shape[:-2], self.d, N), gen, Sigma.device)
+        Z = draw_on((*Sigma.shape[:-2], self.d, N), gen, Sigma.device)
         return empirical_cov(Sigma @ Z)
 
     def pool(self, Y: torch.Tensor):
@@ -202,7 +202,7 @@ class Spec(Chart):
     def corrupt(self, lam: torch.Tensor, N: int, gen=None) -> torch.Tensor:
         """eigenvalues lam (..., d) -> eigenvalues of Ce = (1/N) X X^T, X with iid N(0, diag(lam)) columns"""
         lam = lam.to(DT).clamp_min(1e-10)
-        X = randn_on((*lam.shape[:-1], self.d, N), gen, lam.device) * lam.sqrt().unsqueeze(-1)
+        X = draw_on((*lam.shape[:-1], self.d, N), gen, lam.device) * lam.sqrt().unsqueeze(-1)
         return torch.linalg.eigvalsh(empirical_cov(X))
 
     def pool(self, Y: torch.Tensor):
@@ -237,8 +237,8 @@ def sample_orientation(lam: torch.Tensor, lam_e: torch.Tensor, N: int, n_steps: 
     blk = 128                                                            # angles and uniforms drawn per block of steps
     for b0 in range(0, n_steps, blk):
         nb = min(blk, n_steps - b0)
-        theta = step_size * randn_on((nb, B, 1), gen, dev)
-        cos, sin, logu = torch.cos(theta), torch.sin(theta), torch.log(rand_on((nb, B), gen, dev))
+        theta = step_size * draw_on((nb, B, 1), gen, dev)
+        cos, sin, logu = torch.cos(theta), torch.sin(theta), torch.log(draw_on((nb, B), gen, dev, torch.rand))
         for st, (i, j) in enumerate(pairs[b0:b0 + nb]):
             c, s = cos[st], sin[st]
             Ri, Rj = R[i], R[j]

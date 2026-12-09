@@ -324,9 +324,12 @@ for fi, (y0, y1) in enumerate(fold_bounds):
     print(f"    Student-t nu for this fold (validation, OAS plug-in): {NU_HAT[fi]}", flush=True)
     print(f"    in-fold validation cases (held out from training): {0 if Cal_val is None else len(Cal_val)}", flush=True)
 
-    cfg = SCSIConfig(N=N, d=d, kappa=1.0, n_outer=args.n_outer, steps_first=args.steps_first, steps_outer=args.steps_outer,
-                     seed=args.seed + fi, init="deconv", log_prior_inflate=1.5, threads=args.threads, n_recon=6, device=str(dev),
-                     hidden=args.hidden, depth=args.depth, activation=args.activation, n_steps=args.n_sde_steps)
+    cfg = SCSIConfig.from_flat(
+        N=N, d=d, seed=args.seed + fi, threads=args.threads, device=str(dev),
+        hidden=args.hidden, depth=args.depth, activation=args.activation,                                  # model
+        n_steps=args.n_sde_steps,                                                                          # sampler
+        n_outer=args.n_outer, steps_first=args.steps_first, steps_outer=args.steps_outer, n_recon=6,       # training
+        init="deconv", log_prior_inflate=1.5)
     model = SCSI(cfg)
     ck_dir = f"results/{TAG}_fold{fi}_ckpt"
     os.makedirs(ck_dir, exist_ok=True)

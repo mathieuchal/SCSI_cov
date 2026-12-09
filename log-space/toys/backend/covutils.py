@@ -90,7 +90,7 @@ def worst_case_pit_ks(Ce_val, N, Cs, Ce_cal, gen=None):
 # ----------------------------------------------------------------------------------------------- #
 def sample_iw(nu, Psi, size, gen=None):
     """C ~ IW_d(nu, Psi); Psi may be (d,d) or (size,d,d).
-    Runs on Psi's device. Randomness is drawn where `gen` lives (same rule as linalg.randn_on): directly on
+    Runs on Psi's device. Randomness is drawn where `gen` lives (same rule as linalg.draw_on): directly on
     Psi's device if gen is on that device type (e.g. a CUDA generator, as fin_exp.py passes), otherwise on
     the CPU and then moved (a CPU generator with a CUDA Psi, as the toys pass -- identical draws as before)."""
     Psi = Psi.to(DT)

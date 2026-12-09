@@ -1,5 +1,5 @@
 """Linear algebra and random helpers of the backend: the float64 working dtype DT, batched eigenvalues and Cholesky
-that survive the GPU solvers' limits, Gaussian/uniform draws on a device from a generator anywhere, the sample
+that survive the GPU solvers' limits, Gaussian/uniform draws on a device from a generator anywhere (draw_on), the sample
 covariance and the Wishart channel Ce = (1/N) L Z Z^T L^T (C = L L^T, eq. 2)."""
 from __future__ import annotations
 
@@ -42,22 +42,12 @@ def _safe_cholesky(C: torch.Tensor) -> torch.Tensor:
         return torch.linalg.cholesky(C)
 
 
-def randn_on(shape, gen: torch.Generator | None, device, dtype=DT) -> torch.Tensor:
-    """Gaussian draw on `device`. If `gen` lives on that same device type the draw happens there directly (no host
-    RNG, no host->device copy -- the hot path inside SCSI's loops, which use the device generator self.dgen);
-    otherwise (a CPU generator with a CUDA target, e.g. toy_train's data stream) draw on the CPU and move."""
-    device = torch.device(device)
-    if gen is None or gen.device.type == device.type:
-        return torch.randn(*shape, dtype=dtype, generator=gen, device=device)
-    return torch.randn(*shape, dtype=dtype, generator=gen).to(device)
-
-
-def rand_on(shape, gen: torch.Generator | None, device, dtype=DT) -> torch.Tensor:
-    """Uniform draw on `device`, as randn_on."""
-    device = torch.device(device)
-    if gen is None or gen.device.type == device.type:
-        return torch.rand(*shape, dtype=dtype, generator=gen, device=device)
-    return torch.rand(*shape, dtype=dtype, generator=gen).to(device)
+def draw_on(shape, gen: torch.Generator | None, device, dist=torch.randn, dtype=DT) -> torch.Tensor:
+    """A draw of dist (torch.randn or torch.rand) made where the generator gen lives (on device if gen is None), then
+    moved to device. So a CPU generator can feed a GPU computation (e.g. SCSI.gen in the initial prior), and a GPU
+    generator draws in place, with no host RNG nor copy (SCSI.dgen in the training and sampling loops)."""
+    src = gen.device if gen is not None else device
+    return dist(*shape, dtype=dtype, generator=gen, device=src).to(device)
 
 
 def empirical_cov(X: torch.Tensor) -> torch.Tensor:
@@ -71,5 +61,5 @@ def wishart_channel(C: torch.Tensor, N: int, gen: torch.Generator | None = None)
     d = C.shape[-1]
     C = C.to(DT)
     L = _safe_cholesky(C)
-    Z = randn_on((*C.shape[:-2], d, N), gen, C.device)
+    Z = draw_on((*C.shape[:-2], d, N), gen, C.device)
     return empirical_cov(L @ Z)

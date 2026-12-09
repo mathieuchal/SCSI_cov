@@ -107,11 +107,14 @@ if __name__=='__main__':
     a.head = a.head or ("residual" if a.sampler == "sde" else "standardized")
     a.init = a.init or ("deconv" if a.encoding == "log" else "raw")
     SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "refresh_every", "orient_steps")
-    cfg = SCSIConfig(N=N, d=d, kappa=1.0, n_outer=a.n_outer, steps_first=a.steps_first, steps_outer=a.steps_outer, seed=a.seed,
-                     init=a.init, log_prior_inflate=1.5, threads=a.threads, n_recon=a.n_recon, hidden=a.hidden, depth=a.depth,
-                     arch=a.arch, nhead=a.nhead,
-                     lr=a.lr, lr_end=a.lr_end, lr_outer_floor_ratio=a.lr_outer_floor_ratio,
-                     batch=a.batch, resume_lr=a.resume_lr, device=a.device, **{k: getattr(a, k) for k in SCSI_OPTS})
+    cfg = SCSIConfig.from_flat(
+        N=N, d=d, seed=a.seed, threads=a.threads, device=a.device,
+        arch=a.arch, hidden=a.hidden, depth=a.depth, nhead=a.nhead, head=a.head,                           # model
+        encoding=a.encoding, orient_steps=a.orient_steps,                                                  # chart
+        sampler=a.sampler, n_steps=a.n_steps, sigma=a.sigma, ode_method=a.ode_method, ref_sd=a.ref_sd,     # sampler
+        n_outer=a.n_outer, steps_first=a.steps_first, steps_outer=a.steps_outer, batch=a.batch, lr=a.lr,   # training
+        lr_end=a.lr_end, lr_outer_floor_ratio=a.lr_outer_floor_ratio, resume_lr=a.resume_lr, n_recon=a.n_recon,
+        init=a.init, log_prior_inflate=1.5, refresh_every=a.refresh_every)
     model = SCSI(cfg)
     CK = [k for k in (0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300,
                        320, 340, 360, 380, 400, 420, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620, 640, 660, 680, 700,
@@ -130,7 +133,7 @@ if __name__=='__main__':
             # training can be continued later (--resume) instead of restarted from the sampleable-prior init.
             torch.save({"state": e0.state_dict(), "net_state": n0.state_dict(), **e0.norm_state(),   # head stats (mu, sd)
                         "k": k, "N": N, "d": d, "hidden": a.hidden, "depth": a.depth, "arch": a.arch, "nhead": a.nhead,
-                        "scsi": {o: getattr(cfg, o) for o in SCSI_OPTS},
+                        "scsi": {o: getattr(a, o) for o in SCSI_OPTS},
                         "lr_outer": m.lr_outer,
                         "gen_state": m.gen.get_state(), "dgen_state": m.dgen.get_state(), "outer_gen_state": g.get_state()},
                        f"{a.out_dir}/{stem}_k{k}.pt")
@@ -139,7 +142,7 @@ if __name__=='__main__':
     resume_kwargs = {}
     if resume_ckpt is not None:
         resume_kwargs["resume"] = {"net_state": resume_ckpt["net_state"], "ema_state": resume_ckpt["state"],
-                                    "norm": {k: resume_ckpt[k] for k in NORM_KEYS[cfg.head]},
+                                    "norm": {k: resume_ckpt[k] for k in NORM_KEYS[cfg.model.head]},
                                     "gen_state": resume_ckpt.get("gen_state"), "dgen_state": resume_ckpt.get("dgen_state"),
                                     "start_k": resume_ckpt["k"]}
 
@@ -148,7 +151,7 @@ if __name__=='__main__':
     # _model.pt: the EMA net of best_k, the last checkpoint
     best_k = last[0]
     zb = torch.load(f"{a.out_dir}/{stem}_k{best_k}.pt", map_location="cpu")
-    torch.save({"state": zb["state"], **{k: zb[k] for k in NORM_KEYS[cfg.head]}, "k": zb["k"], "N": zb["N"], "d": zb["d"],
+    torch.save({"state": zb["state"], **{k: zb[k] for k in NORM_KEYS[cfg.model.head]}, "k": zb["k"], "N": zb["N"], "d": zb["d"],
                 "hidden": zb["hidden"], "depth": zb["depth"], "arch": zb["arch"], "nhead": zb["nhead"], "scsi": zb.get("scsi", {})},
                f"{a.out_dir}/{stem}_model.pt")
     # best_k, training time, M, N, d (a resumed run keeps the other fields of its _train.json)

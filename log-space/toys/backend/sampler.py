@@ -11,7 +11,7 @@ import math
 
 import torch
 
-from .linalg import DT, randn_on
+from .linalg import DT, draw_on
 
 
 class Sampler:
@@ -55,9 +55,9 @@ class Sampler:
                 b = net(tt, y.float(), ye.float()).to(DT)
                 drift = (1 + t) * b - y + ye
                 g = self.sigma * math.sqrt(max(1 - t * t, 0.0))
-                y = y + drift * dt + g * math.sqrt(dt) * randn_on(y.shape, gen, dev)
+                y = y + drift * dt + g * math.sqrt(dt) * draw_on(y.shape, gen, dev)
             return y
-        y = self.ref_sd * randn_on(ye.shape, gen, dev)
+        y = self.ref_sd * draw_on(ye.shape, gen, dev)
         for j in range(J):
             t = j * dt
             tt = torch.full((y.shape[0], 1), t, device=dev)
