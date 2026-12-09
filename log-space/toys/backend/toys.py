@@ -1,39 +1,22 @@
-"""Controlled toy models with a *reference* posterior P(C | Ce).
+"""Toy priors of C with a reference posterior P(C | Ce), for the d=8 experiments (TOYS, make_toy). The learner (SC-SI)
+only sees noisy empirical covariances Ce = wishart_channel(C, N) drawn from them.
 
-  IWToy     : inverse-Wishart prior (RI or non-RI scale).  Conjugate => exact posterior IW(nu0+N, Psi0+N Ce).
-  FactorToy : factor + idiosyncratic covariance  C = B B^T + diag(psi)  (K = 2 factors: a positive-loading
-              "market" factor and a mixed-sign second factor).  No conjugacy: the reference posterior is a
-              batched Hamiltonian Monte Carlo sampler on (B, log psi), validated by simulation-based calibration.
-  WishartToy, IsoDiagToy, AR1Toy, HeteroskedasticToy : our own (non-conjugate) priors,
-              each with its sampling law defined directly in its own sample_prior (previously separate
-              functions in a sample.py this file no longer depends on). None of these four is conjugate to
-              the Gaussian/Wishart observation channel, so none has a closed-form posterior -- p(C | Ce) is
-              targeted by MCMC in all of them except AR1Toy.
+Every toy derives from the abstract class Toy (sample_prior, ref_posterior); the toys whose posterior is sampled by
+Hamiltonian Monte Carlo derive from HMCToy, which holds the sampler and needs an unconstrained parametrisation u of C
+(sample_params, C_from, potential = -log p(u | Ce)).
 
-              AR1Toy is the exception to "HMC": its prior C(rho)_ij = rho^|i-j| has a single scalar parameter
-              (rho), so instead of MCMC its reference posterior is computed by 1D quadrature -- grid-evaluate
-              the (unnormalized) Wishart-channel log-posterior over rho, normalize, sample by inverse-CDF.
-              Exact up to the grid resolution, no warmup/acceptance-rate/R-hat concerns.
-
-              Design note -- the U (Haar-orthogonal) component: IsoDiagToy draws
-              an orthonormal U (p x r, U^T U = I_r), i.e. a point on the Stiefel manifold, not a Euclidean
-              vector. Plain (Euclidean) HMC on an unconstrained embedding of U has no simple, correct
-              Jacobian (the embedding is generally not a bijection onto the manifold), so it would silently
-              target the WRONG posterior. Instead we use a Gibbs-style hybrid, alternating:
-                - proper leapfrog HMC on the magnitude parameters (the spikes), in an unconstrained
-                  (logit) reparametrization of their truncated-normal priors, and
-                - a Givens-rotation Metropolis step on U (U' = G(i,j,theta) @ U): these proposals stay on the
-                  Stiefel manifold by construction and are symmetric with respect to the Haar measure there
-                  (same mechanism as orientation_mcmc in covariance_posterior_em_pd_spectral.ipynb,
-                  generalized from O(p) to p x r), so the acceptance ratio needs only the likelihood term,
-                  no prior term for U and no Hastings correction.
-              WishartToy's prior (C ~ Wishart(nu0, I), no orthogonal factor at all) and HeteroskedasticToy's
-              (C = F F^T + diag(d), F unconstrained) need none of this Givens machinery -- plain HMC on an
-              unconstrained parametrization is exact for both.
-
-The learner (SC-SI) only ever sees noisy empirical covariances from these priors.
+  IWToy               C ~ inverse-Wishart (rotationally invariant or not); conjugate: exact posterior
+  AR1Toy              C_ij = rho^|i-j|, rho uniform; exact posterior by 1-D quadrature on rho (inverse CDF)
+  FactorToy           C = B B^T + diag(psi), two factors; HMC on (B, log psi)
+  HeteroskedasticToy  C = F F^T + diag(d), bounded scales; HMC on unconstrained (logit) parameters
+  DiagToy             C = diag(exp(u)), u Gaussian; HMC on u
+  IsoDiagToy          C = U diag(spikes) U^T, U Haar, spikes truncated normal; a Gibbs-style hybrid: HMC on the
+                      spikes (logit scale) alternating with Givens-rotation Metropolis steps on U, which stay on the
+                      orthogonal group and are symmetric for the Haar measure (no prior term, no Hastings ratio)
 """
 import math
+from abc import ABC, abstractmethod
+
 import numpy as np
 import torch
 
@@ -41,22 +24,103 @@ from .linalg import DT, wishart_channel
 from .covutils import sample_iw
 
 
-class Toy:
+class Toy(ABC):
+    """A prior of C (d x d) observed through the Wishart channel with N samples; M training observations, -1 for
+    infinite data (a fresh ensemble at every EM iteration, see SCSI.fit). exact: whether ref_posterior draws exactly
+    (direct sampling) rather than by MCMC (evaluation.w1.get_reference dispatches on it)."""
     name: str
-    d: int #Dimension of the problem
-    N: int #Amount of data to manufacture Ce
-    M: int #Total number of covariance matrix for training; -1 means infinite (fresh (C, Ce) ensemble redrawn
-           #every outer/E-step instead of a fixed recorded set -- see SCSI.fit's `infinite_batch`).
+    d: int
+    N: int
+    M: int
     exact: bool
 
+    @abstractmethod
     def sample_prior(self, n, gen=None):
-        raise NotImplementedError
+        """n draws of C, (n, d, d)"""
 
+    @abstractmethod
     def ref_posterior(self, Ce, n_draws, gen=None):
+        """reference posterior draws given Ce (M, d, d) -> (M, n_draws, d, d)"""
+
+
+class HMCToy(Toy):
+    """A toy whose reference posterior is sampled by batched HMC on an unconstrained parametrisation u of C.
+    Subclasses define sample_params(n, gen, device) (prior draws of u), C_from(u) and potential(u, Ce)
+    (-log p(u | Ce) up to a constant, per chain); eps_init and eps_min are the step size's start and floor."""
+    exact = False
+    eps_init, eps_min = 0.05, 1e-3
+
+    @abstractmethod
+    def sample_params(self, n, gen=None, device=None): ...
+
+    @abstractmethod
+    def C_from(self, *u): ...
+
+    def potential(self, u, Ce):
+        """-log p(u | Ce) up to a constant, per chain: needed by the default hmc (IsoDiagToy has its own sampler)"""
         raise NotImplementedError
 
+    def sample_prior(self, n, gen=None):
+        return self.C_from(self.sample_params(n, gen))
 
-# --------------------------------------------------------------------------------------------- #
+    def _U_and_grad(self, u, Ce):
+        """potential energy and its gradient"""
+        with torch.enable_grad():
+            u = u.detach().requires_grad_(True)
+            U = self.potential(u, Ce)
+            g, = torch.autograd.grad(U.sum(), u)
+        return U.detach(), g
+
+    def hmc(self, Ce, n_chains=8, n_keep=256, thin=4, warmup=1500, L=20, target=0.75, gen=None, return_diag=False):
+        """Batched HMC: (n_obs x n_chains) independent chains started from prior draws, step size adapted per chain
+        during warm-up (stochastic approximation on the acceptance rate) then frozen. -> (n_obs, n_chains*n_keep, d, d)"""
+        Ce = Ce.to(DT)
+        device = Ce.device
+        M = Ce.shape[0]
+        Cer = Ce.repeat_interleave(n_chains, 0)
+        n = M * n_chains
+        u = self.sample_params(n, gen, device=device)
+        eps = torch.full((n,), self.eps_init, dtype=DT, device=device)
+        U, g = self._U_and_grad(u, Cer)
+        keep, acc_hist = [], []
+        for it in range(warmup + n_keep * thin):
+            p = torch.randn(u.shape, dtype=DT, generator=gen).to(device)
+            H0 = U + 0.5 * (p ** 2).sum(-1)
+            e = eps[:, None] * (1.0 + 0.1 * (2 * torch.rand(n, 1, dtype=DT, generator=gen).to(device) - 1))   # step jitter
+            uu, pp, gg = u, p - 0.5 * e * g, g
+            for l in range(L):                                                # leapfrog
+                uu = uu + e * pp
+                Uu, gg = self._U_and_grad(uu, Cer)
+                if l < L - 1:
+                    pp = pp - e * gg
+            pp = pp - 0.5 * e * gg
+            H1 = Uu + 0.5 * (pp ** 2).sum(-1)
+            logacc = H0 - H1
+            logacc = torch.where(torch.isfinite(logacc), logacc, torch.full_like(logacc, -1e30))
+            acc = torch.log(torch.rand(n, dtype=DT, generator=gen).to(device)) < logacc
+            u = torch.where(acc[:, None], uu, u)
+            U = torch.where(acc, Uu, U)
+            g = torch.where(acc[:, None], gg, g)
+            pacc = torch.exp(torch.clamp(logacc, max=0.0))
+            if it < warmup:
+                eps = (eps * torch.exp(0.05 * (pacc - target))).clamp(self.eps_min, 0.5)
+            else:
+                acc_hist.append(float(acc.double().mean()))
+                if (it - warmup) % thin == thin - 1:
+                    keep.append(self.C_from(u))
+        Cs = torch.stack(keep, 1).reshape(M, n_chains * n_keep, self.d, self.d)
+        if return_diag:
+            return Cs, dict(acc=float(np.mean(acc_hist)), eps_median=float(eps.median()), n_chains=n_chains, n_keep=n_keep)
+        return Cs
+
+    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
+        """hmc with 8 chains per observation, draws shuffled (a prefix mixes the chains)"""
+        n_chains = 8
+        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
+        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
+        return Cs[:, idx][:, :n_draws]
+
+
 class IWToy(Toy):
     exact = True
 
@@ -83,8 +147,7 @@ class IWToy(Toy):
 
 
 # --------------------------------------------------------------------------------------------- #
-class FactorToy(Toy):
-    exact = False
+class FactorToy(HMCToy):
 
     def __init__(self, name, d, N, M, m1=1.0, s1=0.3, s2=0.6, lpsi_mean=math.log(0.4), lpsi_sd=0.4):
         self.name, self.d, self.N, self.M, self.K = name, d, N, M, 2
@@ -106,9 +169,6 @@ class FactorToy(Toy):
         lp = self.lm + self.ls * torch.randn(n, self.d, dtype=DT, generator=gen)
         out = torch.cat([torch.stack([b1, b2], -1).reshape(n, -1), lp], -1)
         return out.to(device) if device is not None else out
-
-    def sample_prior(self, n, gen=None):
-        return self.C_from(self.sample_params(n, gen))
 
     def potential(self, u, Ce):
         """U(u) = -log p(u | Ce) up to a constant, per chain.  Wishart likelihood + Gaussian / log-normal priors."""
@@ -136,74 +196,10 @@ class FactorToy(Toy):
         out = nll + pri
         return torch.where(bad, torch.full_like(out, float("inf")), out)
 
-    def _U_and_grad(self, u, Ce):
-        """ Compute potential energy and its gradient"""
-        with torch.enable_grad():
-            u = u.detach().requires_grad_(True)
-            U = self.potential(u, Ce)
-            g, = torch.autograd.grad(U.sum(), u)
-        return U.detach(), g
-
-    def hmc(self, Ce, n_chains=8, n_keep=256, thin=4, warmup=1500, L=20, target=0.75, gen=None, return_diag=False):
-        """Batched HMC: (n_obs x n_chains) independent chains started from prior draws, step size adapted per chain
-        during warm-up (stochastic approximation on the acceptance rate) then frozen."""
-        Ce = Ce.to(DT)
-        device = Ce.device
-        M = Ce.shape[0]
-        Cer = Ce.repeat_interleave(n_chains, 0)
-        n = M * n_chains
-        u = self.sample_params(n, gen, device=device)
-        eps = torch.full((n,), 0.05, dtype=DT, device=device)
-        U, g = self._U_and_grad(u, Cer)
-        keep, acc_hist = [], []
-        for it in range(warmup + n_keep * thin):
-            p = torch.randn(u.shape, dtype=DT, generator=gen).to(device)
-            H0 = U + 0.5 * (p ** 2).sum(-1)
-            e = eps[:, None] * (1.0 + 0.1 * (2 * torch.rand(n, 1, dtype=DT, generator=gen).to(device) - 1))   # step jitter
-            uu, pp, gg = u, p - 0.5 * e * g, g
-            # Leapfrog scheme
-            for l in range(L):
-                #Update position
-                uu = uu + e * pp
-                Uu, gg = self._U_and_grad(uu, Cer)
-                if l < L - 1:
-                    #Update momentum
-                    pp = pp - e * gg
-            pp = pp - 0.5 * e * gg
-            #Energy difference
-            H1 = Uu + 0.5 * (pp ** 2).sum(-1)
-            logacc = H0 - H1
-            logacc = torch.where(torch.isfinite(logacc), logacc, torch.full_like(logacc, -1e30))
-            acc = torch.log(torch.rand(n, dtype=DT, generator=gen).to(device)) < logacc
-            u = torch.where(acc[:, None], uu, u)
-            U = torch.where(acc, Uu, U)
-            g = torch.where(acc[:, None], gg, g)
-            pacc = torch.exp(torch.clamp(logacc, max=0.0))
-            if it < warmup:
-                eps = (eps * torch.exp(0.05 * (pacc - target))).clamp(1e-3, 0.5)
-            else:
-                acc_hist.append(float(acc.double().mean()))
-                if (it - warmup) % thin == thin - 1:
-                    keep.append(self.C_from(u))
-        Cs = torch.stack(keep, 1)                                         # (n, n_keep, d, d)
-        Cs = Cs.reshape(M, n_chains * n_keep, self.d, self.d)
-        if return_diag:
-            return Cs, dict(acc=float(np.mean(acc_hist)), eps_median=float(eps.median()), n_chains=n_chains, n_keep=n_keep)
-        return Cs
-
-    ## Sample posterior with HMC
-    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
-        n_chains = 8
-        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
-        # shuffle so that a prefix is a mixture of chains
-        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
-        return Cs[:, idx][:, :n_draws]
-
 
 # --------------------------------------------------------------------------- #
-# shared helpers for the WishartToy / IsoDiagToy / HeteroskedasticToy sampling + HMC below
+# helpers of the HeteroskedasticToy and IsoDiagToy priors and samplers
 # --------------------------------------------------------------------------- #
-
 def cholesky_qr(G: torch.Tensor, eps: float = 1e-7) -> torch.Tensor:
     """(..., p, r) with p >= r -> (..., p, r) with orthonormal columns."""
     G64 = G.to(torch.float64)
@@ -266,7 +262,7 @@ def wishart_nll(C: torch.Tensor, N: int, Ce: torch.Tensor) -> torch.Tensor:
     # real factorization -- keeps every computed value finite (no NaN/inf leaking into other
     # elements' gradients through autograd) -- then return +inf for it: callers' HMC loops already
     # treat a non-finite potential as an automatic Metropolis reject (same fix as FactorToy.potential,
-    # generalized here since WishartToy/IsoDiagToy/HeteroskedasticToy all share this).
+    # generalized here for the other HMC toys).
     d = C.shape[-1]
     _, info = torch.linalg.cholesky_ex(C, upper=True)
     bad = info != 0
@@ -305,134 +301,14 @@ def givens_step(U: torch.Tensor, energy_fn, step_size: float, gen=None):
     return U_new, accept
 
 
-# --------------------------------------------------------------------------- #
-# WishartToy: C ~ Wishart(nu0, I) -- closed-form Bartlett/Cholesky prior density,
-# plain (non-hybrid) HMC on an unconstrained Cholesky-factor parametrization.
-# --------------------------------------------------------------------------- #
-
-class WishartToy:
-    exact = False
-    name = "wishart"
-
-    def __init__(self, name, p, N, M, nu0=None):
-        self.name, self.p, self.N, self.M = name, p, N, M
-        self.d = p                                                    # alias: toy_train.py and the evaluation scripts expect `.d`
-        self.nu0 = nu0 if nu0 is not None else p + 10
-        tri = torch.tril_indices(p, p, offset=-1)
-        self.tri_i, self.tri_j = tri[0], tri[1]
-        self.d_off = self.tri_i.shape[0]
-        self.dim = p + self.d_off
-
-    def sample_prior(self, n, gen=None):
-        """C ~ Wishart(nu0, I_p): G (p, nu0) standard normal, C = G G^T."""
-        G = torch.randn(n, self.p, int(self.nu0), dtype=DT, generator=gen)
-        return G @ G.transpose(-1, -2)
-
-    def unpack(self, u):
-        p = self.p
-        L = torch.diag_embed(torch.exp(u[..., :p]))
-        L[..., self.tri_i, self.tri_j] = u[..., p:]
-        return L
-
-    def C_from(self, u):
-        L = self.unpack(u)
-        return L @ L.transpose(-1, -2)
-
-    def sample_params(self, n, gen=None, device=None):
-        u_diag = torch.empty(n, self.p, dtype=DT)
-        for i in range(self.p):
-            df = float(self.nu0 - i)
-            x = torch.distributions.Chi2(torch.tensor(df, dtype=DT)).sample((n,))
-            u_diag[:, i] = 0.5 * torch.log(x)
-        u_off = torch.randn(n, self.d_off, dtype=DT, generator=gen)
-        out = torch.cat([u_diag, u_off], dim=-1)
-        return out.to(device) if device is not None else out
-
-    def log_prior(self, u):
-        p = self.p
-        lp = torch.zeros(u.shape[:-1], dtype=DT, device=u.device)
-        for i in range(p):
-            df = float(self.nu0 - i)
-            chi2 = torch.distributions.Chi2(torch.tensor(df, dtype=DT))
-            udi = u[..., i]
-            lp = lp + chi2.log_prob(torch.exp(2 * udi)) + math.log(2.0) + 2 * udi
-        u_off = u[..., p:]
-        lp = lp + (-0.5 * u_off ** 2 - 0.5 * math.log(2 * math.pi)).sum(-1)
-        return lp
-
-    def potential(self, u, Ce):
-        return wishart_nll(self.C_from(u), self.N, Ce) - self.log_prior(u)
-
-    def _U_and_grad(self, u, Ce):
-        with torch.enable_grad():
-            u = u.detach().requires_grad_(True)
-            pot = self.potential(u, Ce)
-            g, = torch.autograd.grad(pot.sum(), u)
-        return pot.detach(), g
-
-    def hmc(self, Ce, n_chains=8, n_keep=256, thin=4, warmup=1500, L=20, target=0.75, gen=None, return_diag=False):
-        Ce = Ce.to(DT)
-        device = Ce.device
-        M = Ce.shape[0]
-        Cer = Ce.repeat_interleave(n_chains, 0)
-        n = M * n_chains
-        u = self.sample_params(n, gen, device=device)
-        eps = torch.full((n,), 0.05, dtype=DT, device=device)
-        pot, g = self._U_and_grad(u, Cer)
-        keep, acc_hist = [], []
-        for it in range(warmup + n_keep * thin):
-            p_mom = torch.randn(u.shape, dtype=DT, generator=gen).to(device)
-            H0 = pot + 0.5 * (p_mom ** 2).sum(-1)
-            e = eps[:, None] * (1.0 + 0.1 * (2 * torch.rand(n, 1, dtype=DT, generator=gen).to(device) - 1))
-            uu, pp, gg = u, p_mom - 0.5 * e * g, g
-            for l in range(L):
-                uu = uu + e * pp
-                pot_u, gg = self._U_and_grad(uu, Cer)
-                if l < L - 1:
-                    pp = pp - e * gg
-            pp = pp - 0.5 * e * gg
-            H1 = pot_u + 0.5 * (pp ** 2).sum(-1)
-            logacc = torch.clamp(H0 - H1, max=0.0)
-            logacc = torch.where(torch.isfinite(logacc), logacc, torch.full_like(logacc, -1e30))
-            accept = torch.log(torch.rand(n, dtype=DT, generator=gen).to(device)) < logacc
-            u = torch.where(accept[:, None], uu, u)
-            pot = torch.where(accept, pot_u, pot)
-            g = torch.where(accept[:, None], gg, g)
-            pacc = torch.exp(torch.clamp(logacc, max=0.0))
-            if it < warmup:
-                eps = (eps * torch.exp(0.05 * (pacc - target))).clamp(1e-4, 0.5)
-            else:
-                acc_hist.append(float(accept.double().mean()))
-                if (it - warmup) % thin == thin - 1:
-                    keep.append(self.C_from(u))
-        Cs = torch.stack(keep, 1).reshape(M, n_chains * n_keep, self.p, self.p)
-        if return_diag:
-            return Cs, dict(acc=float(sum(acc_hist) / len(acc_hist)), eps_median=float(eps.median()),
-                             n_chains=n_chains, n_keep=n_keep)
-        return Cs
-
-    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
-        n_chains = 8
-        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
-        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
-        return Cs[:, idx][:, :n_draws]
-
-
-# --------------------------------------------------------------------------- #
-# AR1Toy: C(rho)_ij = rho^|i-j|, rho ~ Uniform(0.3, 1.0) (sample_ar1's law, fixed range,
-# not configurable). A single scalar parameter -> exact 1D-quadrature reference posterior,
-# no MCMC needed.
-# --------------------------------------------------------------------------- #
-
-class AR1Toy:
-    # not conjugate, but w1.get_reference dispatches on `exact` to decide ref_posterior() vs
-    # hmc(): AR1Toy only has the former (direct quadrature sampler, no MCMC/R-hat needed), so this
-    # must be True for that dispatch to call the right method.
+class AR1Toy(Toy):
+    """C(rho)_ij = rho^|i-j|, rho ~ Uniform(rho_min, rho_max). A single scalar parameter: the reference posterior is
+    exact up to the grid, by 1-D quadrature on rho and inverse CDF (exact = True: not conjugate, but no MCMC)."""
     exact = True
 
     def __init__(self, name, p, N, M, rho_min=0.3, rho_max=1.0, n_grid=4001):
         self.name, self.p, self.N, self.M = name, p, N, M
-        self.d = p                                                    # alias: toy_train.py and the evaluation scripts expect `.d`
+        self.d = p
         self.rho_min, self.rho_max, self.n_grid = rho_min, rho_max, n_grid
         self._idx_diff = None                                         # lazily built (p,p) |i-j| matrix, cached per device/dtype
 
@@ -484,16 +360,15 @@ class AR1Toy:
 # HeteroskedasticToy: C = F F^T + diag(d) -- F (p x r) unconstrained Gaussian, columns
 # independently rescaled by a loading-strength ~ Uniform(scale_min,scale_max); d ~
 # Uniform(d_min,d_max) idiosyncratic. No orthogonality constraint on F (unlike IsoDiag's
-# U), so plain HMC on a single flat unconstrained parameter vector is exact -- same structure as
-# WishartToy's HMC, just a different potential/C_from (no Givens/Stiefel step needed).
+# U), so plain HMC on a single flat unconstrained parameter vector is exact.
 # --------------------------------------------------------------------------- #
 
-class HeteroskedasticToy:
-    exact = False
+class HeteroskedasticToy(HMCToy):
+    eps_init, eps_min = 0.02, 1e-4                                    # HMC step size: start and floor
 
     def __init__(self, name, p, N, M, r=5, scale_min=1.0, scale_max=4.0, d_min=0.5, d_max=5.0):
         self.name, self.p, self.N, self.M, self.r = name, p, N, M, r
-        self.d = p                                                    # alias: toy_train.py and the evaluation scripts expect `.d`
+        self.d = p
         self.scale_min, self.scale_max = scale_min, scale_max
         self.d_min, self.d_max = d_min, d_max
 
@@ -540,74 +415,19 @@ class HeteroskedasticToy:
     def potential(self, u, Ce):
         return wishart_nll(self.C_from(u), self.N, Ce) - self.log_prior(u)
 
-    def _U_and_grad(self, u, Ce):
-        with torch.enable_grad():
-            u = u.detach().requires_grad_(True)
-            pot = self.potential(u, Ce)
-            g, = torch.autograd.grad(pot.sum(), u)
-        return pot.detach(), g
-
-    def hmc(self, Ce, n_chains=8, n_keep=256, thin=4, warmup=1500, L=20, target=0.75, gen=None, return_diag=False):
-        Ce = Ce.to(DT)
-        device = Ce.device
-        M = Ce.shape[0]
-        Cer = Ce.repeat_interleave(n_chains, 0)
-        n = M * n_chains
-        u = self.sample_params(n, gen, device=device)
-        eps = torch.full((n,), 0.02, dtype=DT, device=device)
-        pot, g = self._U_and_grad(u, Cer)
-        keep, acc_hist = [], []
-        for it in range(warmup + n_keep * thin):
-            p_mom = torch.randn(u.shape, dtype=DT, generator=gen).to(device)
-            H0 = pot + 0.5 * (p_mom ** 2).sum(-1)
-            e = eps[:, None] * (1.0 + 0.1 * (2 * torch.rand(n, 1, dtype=DT, generator=gen).to(device) - 1))
-            uu, pp, gg = u, p_mom - 0.5 * e * g, g
-            for l in range(L):
-                uu = uu + e * pp
-                pot_u, gg = self._U_and_grad(uu, Cer)
-                if l < L - 1:
-                    pp = pp - e * gg
-            pp = pp - 0.5 * e * gg
-            H1 = pot_u + 0.5 * (pp ** 2).sum(-1)
-            logacc = torch.clamp(H0 - H1, max=0.0)
-            logacc = torch.where(torch.isfinite(logacc), logacc, torch.full_like(logacc, -1e30))
-            accept = torch.log(torch.rand(n, dtype=DT, generator=gen).to(device)) < logacc
-            u = torch.where(accept[:, None], uu, u)
-            pot = torch.where(accept, pot_u, pot)
-            g = torch.where(accept[:, None], gg, g)
-            pacc = torch.exp(torch.clamp(logacc, max=0.0))
-            if it < warmup:
-                eps = (eps * torch.exp(0.05 * (pacc - target))).clamp(1e-4, 0.5)
-            else:
-                acc_hist.append(float(accept.double().mean()))
-                if (it - warmup) % thin == thin - 1:
-                    keep.append(self.C_from(u))
-        Cs = torch.stack(keep, 1).reshape(M, n_chains * n_keep, self.p, self.p)
-        if return_diag:
-            return Cs, dict(acc=float(sum(acc_hist) / len(acc_hist)), eps_median=float(eps.median()),
-                             n_chains=n_chains, n_keep=n_keep)
-        return Cs
-
-    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
-        n_chains = 8
-        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
-        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
-        return Cs[:, idx][:, :n_draws]
-
 
 # --------------------------------------------------------------------------------------------- #
-class DiagToy:
+class DiagToy(HMCToy):
     """C = diag(exp(u)), u ~ N(lmean, lstd^2) i.i.d. per component -- the simplest non-trivial toy: no loading
     matrix, no orthogonal group, flat HMC over p unconstrained log-variances only. Ce = wishart_channel(C, N, .)
     still couples all p entries through off-diagonal Wishart noise, so the posterior isn't simply a product of
     p independent 1-D posteriors and a real (if minimal) HMC sampler is still needed. Added as a control to
     isolate whether the N=40-vs-N=28 HMC-difficulty gap seen in FactorToy/HeteroskedasticToy is driven by their
     correlation-fitting geometry (loading matrices/ridges) or is a more generic property of higher N."""
-    exact = False
 
     def __init__(self, name, p, N, M, lmean=0.0, lstd=0.5):
         self.name, self.p, self.N, self.M = name, p, N, M
-        self.d = p                                                    # alias: toy_train.py and the evaluation scripts expect `.d`
+        self.d = p
         self.lmean, self.lstd = lmean, lstd
 
     def sample_prior(self, n, gen=None):
@@ -626,118 +446,16 @@ class DiagToy:
         pri = 0.5 * (((u - self.lmean) / self.lstd) ** 2).sum(-1)
         return nll + pri
 
-    def _U_and_grad(self, u, Ce):
-        with torch.enable_grad():
-            u = u.detach().requires_grad_(True)
-            pot = self.potential(u, Ce)
-            g, = torch.autograd.grad(pot.sum(), u)
-        return pot.detach(), g
 
-    def hmc(self, Ce, n_chains=8, n_keep=256, thin=4, warmup=1500, L=20, target=0.75, gen=None, return_diag=False):
-        Ce = Ce.to(DT)
-        device = Ce.device
-        M = Ce.shape[0]
-        Cer = Ce.repeat_interleave(n_chains, 0)
-        n = M * n_chains
-        u = self.sample_params(n, gen, device=device)
-        eps = torch.full((n,), 0.05, dtype=DT, device=device)
-        U, g = self._U_and_grad(u, Cer)
-        keep, acc_hist = [], []
-        for it in range(warmup + n_keep * thin):
-            p = torch.randn(u.shape, dtype=DT, generator=gen).to(device)
-            H0 = U + 0.5 * (p ** 2).sum(-1)
-            e = eps[:, None] * (1.0 + 0.1 * (2 * torch.rand(n, 1, dtype=DT, generator=gen).to(device) - 1))
-            uu, pp, gg = u, p - 0.5 * e * g, g
-            for l in range(L):
-                uu = uu + e * pp
-                Uu, gg = self._U_and_grad(uu, Cer)
-                if l < L - 1:
-                    pp = pp - e * gg
-            pp = pp - 0.5 * e * gg
-            H1 = Uu + 0.5 * (pp ** 2).sum(-1)
-            logacc = H0 - H1
-            logacc = torch.where(torch.isfinite(logacc), logacc, torch.full_like(logacc, -1e30))
-            acc = torch.log(torch.rand(n, dtype=DT, generator=gen).to(device)) < logacc
-            u = torch.where(acc[:, None], uu, u)
-            U = torch.where(acc, Uu, U)
-            g = torch.where(acc[:, None], gg, g)
-            pacc = torch.exp(torch.clamp(logacc, max=0.0))
-            if it < warmup:
-                eps = (eps * torch.exp(0.05 * (pacc - target))).clamp(1e-3, 0.5)
-            else:
-                acc_hist.append(float(acc.double().mean()))
-                if (it - warmup) % thin == thin - 1:
-                    keep.append(self.C_from(u))
-        Cs = torch.stack(keep, 1).reshape(M, n_chains * n_keep, self.p, self.p)
-        if return_diag:
-            return Cs, dict(acc=float(np.mean(acc_hist)), eps_median=float(eps.median()), n_chains=n_chains, n_keep=n_keep)
-        return Cs
-
-    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
-        n_chains = 8
-        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
-        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
-        return Cs[:, idx][:, :n_draws]
-
-
-#### Declare experiments
-TOYS = {
-    "iw_ri_d8_inf":    lambda: IWToy("iw_ri_d8_inf", 8, 40, -1, "ri", 16.0),
-    "iw_ri_d16_inf":   lambda: IWToy("iw_ri_d16_inf", 16, 80, -1, "ri", 32.0),  # scaling test: p=136 coord-space (>>32 LAPACK-bug threshold)
-    "iw_nonri_d8_inf": lambda: IWToy("iw_nonri_d8_inf", 8, 40, -1, "nonri", 16.0),
-    "iw_nonri_d16_inf": lambda: IWToy("iw_nonri_d16_inf", 16, 80, -1, "nonri", 32.0),  # same N/d, kappa0/d ratios as iw_ri_d16_inf
-    "factor_d8_inf":   lambda: FactorToy("factor_d8_inf", 8, 40, -1),
-    "factor_d16_inf":  lambda: FactorToy("factor_d16_inf", 16, 80, -1),
-    "iso_diag_d8_inf": lambda: IsoDiagToy("iso_diag_d8_inf", 8, 40, -1),
-    "iso_diag_d16_inf": lambda: IsoDiagToy("iso_diag_d16_inf", 16, 80, -1),
-    "ar1_d8_inf":      lambda: AR1Toy("ar1_d8_inf", 8, 40, -1),
-    "ar1_d16_inf":     lambda: AR1Toy("ar1_d16_inf", 16, 80, -1, rho_min=0.3, rho_max=0.9),
-    "hetero_d8_inf":   lambda: HeteroskedasticToy("hetero_d8_inf", 8, 40, -1, r=3,
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "hetero_d16_inf":  lambda: HeteroskedasticToy("hetero_d16_inf", 16, 80, -1, r=3,
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "iw_ri_d20_inf":    lambda: IWToy("iw_ri_d20_inf", 20, 100, -1, "ri", 40.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d16_inf
-    "iw_nonri_d20_inf": lambda: IWToy("iw_nonri_d20_inf", 20, 100, -1, "nonri", 40.0),
-    "iw_ri_d30_inf":    lambda: IWToy("iw_ri_d30_inf", 30, 150, -1, "ri", 60.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d20_inf
-    "iw_nonri_d30_inf": lambda: IWToy("iw_nonri_d30_inf", 30, 150, -1, "nonri", 60.0),
-    "hetero_d20_inf":  lambda: HeteroskedasticToy("hetero_d20_inf", 20, 100, -1, r=3,  # same d/N=0.2 ratio as hetero_d16_inf
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "hetero_d20_inf_wide":  lambda: HeteroskedasticToy("hetero_d20_inf_wide", 20, 100, -1, r=3,  # same as hetero_d20_inf but
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.1, d_max=3.0),  # wider d_min/d_max: test
-                                                    # whether spacing out the idiosyncratic-variance order statistics (the smallest
-                                                    # eigenvalue is the min of p draws from U(d_min,d_max), which concentrates near
-                                                    # d_min as p grows) eases learning of the bottom-eigenvector directional variance
-    "diag_d8_inf":     lambda: DiagToy("diag_d8_inf", 8, 40, -1),
-    "diag_d16_inf":    lambda: DiagToy("diag_d16_inf", 16, 80, -1),
-    # finite-data counterparts of the d=8 production toys: same priors and N=40, one fixed training ensemble of M=5000 Ce
-    "iw_ri_d8_M5000":    lambda: IWToy("iw_ri_d8_M5000", 8, 40, 5000, "ri", 16.0),
-    "iw_nonri_d8_M5000": lambda: IWToy("iw_nonri_d8_M5000", 8, 40, 5000, "nonri", 16.0),
-    "factor_d8_M5000":   lambda: FactorToy("factor_d8_M5000", 8, 40, 5000),
-    "iso_diag_d8_M5000": lambda: IsoDiagToy("iso_diag_d8_M5000", 8, 40, 5000),
-    "ar1_d8_M5000":      lambda: AR1Toy("ar1_d8_M5000", 8, 40, 5000),
-    "hetero_d8_M5000":   lambda: HeteroskedasticToy("hetero_d8_M5000", 8, 40, 5000, r=3,
-                                                      scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "diag_d8_M5000":     lambda: DiagToy("diag_d8_M5000", 8, 40, 5000),
-}
-
-
-def make_toy(name):
-    return TOYS[name]()
-
-
-
-# --------------------------------------------------------------------------- #
-# IsoDiagToy: C = U diag(spikes) U^T, r = p ALWAYS (full rank, no diagonal term).
-# --------------------------------------------------------------------------- #
-
-class IsoDiagToy:
-    exact = False
+class IsoDiagToy(HMCToy):
+    """C = U diag(spikes) U^T, full rank (r = p): U Haar-orthonormal, spikes truncated normal on
+    [spike_mean - spike_std, spike_mean + spike_std]. Its own hmc: the Gibbs-style hybrid of the module docstring."""
 
     def __init__(self, name, p, N, M, spike_mean=3.0, spike_std=1.0):
         if spike_mean < spike_std:
             raise ValueError("need spike_mean >= spike_std")
         self.name, self.p, self.N, self.M = name, p, N, M
-        self.d = p                                                    # alias: toy_train.py and the evaluation scripts expect `.d`
+        self.d = p
         self.r = p   # always full rank -- no diagonal floor to support r<p
         self.spike_mean, self.spike_std = spike_mean, spike_std
         self.spike_a, self.spike_b = spike_mean - spike_std, spike_mean + spike_std
@@ -828,8 +546,47 @@ class IsoDiagToy:
                              eps_median=float(eps.median()), n_chains=n_chains, n_keep=n_keep)
         return Cs
 
-    def ref_posterior(self, Ce, n_draws, gen=None, warmup=1500):
-        n_chains = 8
-        Cs = self.hmc(Ce, n_chains=n_chains, n_keep=int(math.ceil(n_draws / n_chains)), warmup=warmup, gen=gen)
-        idx = torch.randperm(Cs.shape[1], generator=gen).to(Cs.device)
-        return Cs[:, idx][:, :n_draws]
+
+# the toys of the experiments: d=8 (M=inf and M=5000) and the larger-d scaling tests
+TOYS = {
+    "iw_ri_d8_inf":    lambda: IWToy("iw_ri_d8_inf", 8, 40, -1, "ri", 16.0),
+    "iw_ri_d16_inf":   lambda: IWToy("iw_ri_d16_inf", 16, 80, -1, "ri", 32.0),  # scaling test: p=136 coord-space (>>32 LAPACK-bug threshold)
+    "iw_nonri_d8_inf": lambda: IWToy("iw_nonri_d8_inf", 8, 40, -1, "nonri", 16.0),
+    "iw_nonri_d16_inf": lambda: IWToy("iw_nonri_d16_inf", 16, 80, -1, "nonri", 32.0),  # same N/d, kappa0/d ratios as iw_ri_d16_inf
+    "factor_d8_inf":   lambda: FactorToy("factor_d8_inf", 8, 40, -1),
+    "factor_d16_inf":  lambda: FactorToy("factor_d16_inf", 16, 80, -1),
+    "iso_diag_d8_inf": lambda: IsoDiagToy("iso_diag_d8_inf", 8, 40, -1),
+    "iso_diag_d16_inf": lambda: IsoDiagToy("iso_diag_d16_inf", 16, 80, -1),
+    "ar1_d8_inf":      lambda: AR1Toy("ar1_d8_inf", 8, 40, -1),
+    "ar1_d16_inf":     lambda: AR1Toy("ar1_d16_inf", 16, 80, -1, rho_min=0.3, rho_max=0.9),
+    "hetero_d8_inf":   lambda: HeteroskedasticToy("hetero_d8_inf", 8, 40, -1, r=3,
+                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
+    "hetero_d16_inf":  lambda: HeteroskedasticToy("hetero_d16_inf", 16, 80, -1, r=3,
+                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
+    "iw_ri_d20_inf":    lambda: IWToy("iw_ri_d20_inf", 20, 100, -1, "ri", 40.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d16_inf
+    "iw_nonri_d20_inf": lambda: IWToy("iw_nonri_d20_inf", 20, 100, -1, "nonri", 40.0),
+    "iw_ri_d30_inf":    lambda: IWToy("iw_ri_d30_inf", 30, 150, -1, "ri", 60.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d20_inf
+    "iw_nonri_d30_inf": lambda: IWToy("iw_nonri_d30_inf", 30, 150, -1, "nonri", 60.0),
+    "hetero_d20_inf":  lambda: HeteroskedasticToy("hetero_d20_inf", 20, 100, -1, r=3,  # same d/N=0.2 ratio as hetero_d16_inf
+                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
+    "hetero_d20_inf_wide":  lambda: HeteroskedasticToy("hetero_d20_inf_wide", 20, 100, -1, r=3,  # same as hetero_d20_inf but
+                                                    scale_min=0.4, scale_max=0.8, d_min=0.1, d_max=3.0),  # wider d_min/d_max: test
+                                                    # whether spacing out the idiosyncratic-variance order statistics (the smallest
+                                                    # eigenvalue is the min of p draws from U(d_min,d_max), which concentrates near
+                                                    # d_min as p grows) eases learning of the bottom-eigenvector directional variance
+    "diag_d8_inf":     lambda: DiagToy("diag_d8_inf", 8, 40, -1),
+    "diag_d16_inf":    lambda: DiagToy("diag_d16_inf", 16, 80, -1),
+    # finite-data counterparts of the d=8 production toys: same priors and N=40, one fixed training ensemble of M=5000 Ce
+    "iw_ri_d8_M5000":    lambda: IWToy("iw_ri_d8_M5000", 8, 40, 5000, "ri", 16.0),
+    "iw_nonri_d8_M5000": lambda: IWToy("iw_nonri_d8_M5000", 8, 40, 5000, "nonri", 16.0),
+    "factor_d8_M5000":   lambda: FactorToy("factor_d8_M5000", 8, 40, 5000),
+    "iso_diag_d8_M5000": lambda: IsoDiagToy("iso_diag_d8_M5000", 8, 40, 5000),
+    "ar1_d8_M5000":      lambda: AR1Toy("ar1_d8_M5000", 8, 40, 5000),
+    "hetero_d8_M5000":   lambda: HeteroskedasticToy("hetero_d8_M5000", 8, 40, 5000, r=3,
+                                                      scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
+    "diag_d8_M5000":     lambda: DiagToy("diag_d8_M5000", 8, 40, 5000),
+}
+
+
+def make_toy(name):
+    return TOYS[name]()
