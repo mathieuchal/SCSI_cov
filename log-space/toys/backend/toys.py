@@ -37,8 +37,8 @@ import math
 import numpy as np
 import torch
 
-from scsi import DT, wishart_channel
-from covutils import sample_iw
+from .scsi import DT, wishart_channel
+from .covutils import sample_iw
 
 
 class Toy:
@@ -682,15 +682,6 @@ class DiagToy:
 
 #### Declare experiments
 TOYS = {
-    #"iw_ri_d4":    lambda: IWToy("iw_ri_d4", 4, 8, 5000, "ri", 12.0),
-    "factor_d8":    lambda: FactorToy("factor_d8", 8, 28, 3000),  # old finite-data config (N=28, M=3000)
-    "iw_ri_d8":     lambda: IWToy("iw_ri_d8", 8, 28, 3000, "ri", 16.0),
-    "iw_nonri_d8":  lambda: IWToy("iw_nonri_d8", 8, 28, 3000, "nonri", 16.0),
-    "iso_diag_d8":  lambda: IsoDiagToy("iso_diag_d8", 8, 28, 3000),
-    "ar1_d8":       lambda: AR1Toy("ar1_d8", 8, 28, 3000),
-    "hetero_d8":    lambda: HeteroskedasticToy("hetero_d8", 8, 28, 3000, r=3,
-                                                 scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "diag_d8":      lambda: DiagToy("diag_d8", 8, 28, 3000),
     "iw_ri_d8_inf":    lambda: IWToy("iw_ri_d8_inf", 8, 40, -1, "ri", 16.0),
     "iw_ri_d16_inf":   lambda: IWToy("iw_ri_d16_inf", 16, 80, -1, "ri", 32.0),  # scaling test: p=136 coord-space (>>32 LAPACK-bug threshold)
     "iw_nonri_d8_inf": lambda: IWToy("iw_nonri_d8_inf", 8, 40, -1, "nonri", 16.0),

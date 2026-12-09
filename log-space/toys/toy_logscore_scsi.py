@@ -21,11 +21,11 @@ data and spectral-run default), a comma list, or 'best' (no trajectory: only the
     python toy_logscore_scsi.py --data M5000 --J 200000 --no_report   # a trajectory at reduced budget only
 """
 import argparse, json, os, time
-from toys import make_toy
-from logscore import log_score_scsi
-from toy_data import val_pairs, val_seed
+from backend.toys import make_toy
+from evaluation.logscore import log_score_scsi
+from evaluation.toy_data import val_pairs, val_seed
 from toy_logscore_oracle import check_key, common_args, setup
-from runs import checkpoints, select_toys
+from evaluation.runs import checkpoints, select_toys
 import paths
 
 if __name__ == "__main__":
@@ -76,7 +76,7 @@ if __name__ == "__main__":
         # 2. best_k
         if argmax:
             vc = {int(k): v for k, v in tr["val_curve"].items()}
-            tr.setdefault("best_k_orig", tr["best_k"])             # callback (J=64) selection, for reference
+            tr.setdefault("best_k_orig", tr["best_k"])
             tr["best_k"] = max(vc, key=vc.get)
             save_tr()
         best_k = tr["best_k"]

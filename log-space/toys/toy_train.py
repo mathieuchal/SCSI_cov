@@ -25,10 +25,10 @@ lr0_k*lr_end/lr. A fresh run anneals lr0_k by a cosine from lr*0.5 (k=1) to lr*0
 a resumed run holds lr0_k = resume_lr constant (warm restart: 5e-5 sits above the stage-1 floor 1e-5)."""
 import argparse, json, os, time
 import torch
-from scsi import SCSI, SCSIConfig, wishart_channel
-from covutils import posterior_predictive_logscore
-from model import NORM_KEYS
-from toys import make_toy
+from backend.scsi import SCSI, SCSIConfig, wishart_channel
+from backend.covutils import posterior_predictive_logscore
+from backend.model import NORM_KEYS
+from backend.toys import make_toy
 import paths
 
 

@@ -2,8 +2,8 @@
 import os, re
 import torch
 import paths
-from scsi import SCSI, SCSIConfig
-from model import make_drift, NORM_KEYS
+from backend.scsi import SCSI, SCSIConfig
+from backend.model import make_drift, NORM_KEYS
 
 
 

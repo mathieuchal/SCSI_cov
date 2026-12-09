@@ -26,8 +26,8 @@ import matplotlib.patheffects as pe
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "log-space", "toys"))            # shared code: plotstyle, covutils
-from plotstyle import *
-from covutils import bootstrap_ci
+from backend.plotstyle import *
+from backend.covutils import bootstrap_ci
 
 setup()
 plt.rcParams.update({"font.size": 7, "axes.titlesize": 7.4, "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,

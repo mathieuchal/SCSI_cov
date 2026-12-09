@@ -21,8 +21,8 @@ IW-ML fit ensemble:
 """
 import os
 import torch
-from scsi import wishart_channel
-from covutils import IWPrior
+from backend.scsi import wishart_channel
+from backend.covutils import IWPrior
 import paths
 
 SEEDS = {"select": 2000, "report": 2001}           # independent validation pairs (finite data)

@@ -26,7 +26,7 @@ import numpy as np, pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "log-space", "toys"))
-from covutils import bootstrap_ci
+from backend.covutils import bootstrap_ci
 
 RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"
 RES = os.path.join(HERE, "results")

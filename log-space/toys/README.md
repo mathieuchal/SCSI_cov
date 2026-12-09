@@ -26,15 +26,18 @@ The trained models, checkpoints, reference posteriors and IW-ML fits (`*.pt`) ar
 
 Each setting is defined in one place:
 
+The library modules are in two packages, `backend/` (the model and the toys) and `evaluation/` (the evaluation data and scoring); the scripts, run from `toys/`, are at the top level.
+
 | file | defines |
 |---|---|
 | `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID`; the spectral runs (`SPECTRAL`) |
-| `toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
-| `scsi.py`, `model.py` | SC-SI: the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral), the sampler (`Sampler`: Föllmer SDE or ODE), the EM loop; the drift networks |
+| `backend/toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
+| `backend/scsi.py`, `backend/model.py` | SC-SI: the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral), the sampler (`Sampler`: Föllmer SDE or ODE), the EM loop; the drift networks |
 | `toy_train.py`, `train_inf.sh`, `train_M5000.sh`, `train_spectral.sh` | training (SC-SI, self-consistent EM) |
-| `toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
-| `logscore.py`, `w1.py` | the scoring of each method (oracle, IW-ML, SC-SI), with its sampling seeds |
-| `runs.py` | loading a checkpoint, listing the checkpoints of a run |
+| `backend/covutils.py`, `backend/plotstyle.py` | IW-ML, point estimators and scores; the figure style (also used by `finance/`) |
+| `evaluation/toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
+| `evaluation/logscore.py`, `evaluation/w1.py` | the scoring of each method (oracle, IW-ML, SC-SI), with its sampling seeds |
+| `evaluation/runs.py` | loading a checkpoint, listing the checkpoints of a run |
 | `toy_logscore_{oracle,scsi}.py`, `toy_W1_{oracle,scsi}.py` | the evaluation scripts (steps 2 and 3) |
 | `toy_logscore_w1_curve.py`, `toy_logscore_w1_curve_spectral.py`, `toy_paper_table.py`, `toy_w1_tables.py` | the figures and the tables (step 4) |
 
@@ -156,7 +159,7 @@ The references are those of the production runs (same pairs and test tasks): `to
 
 ## Finite data: the M=5000 runs
 
-`toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains all seven, in about 35 min to 1 h 30 each on one GPU.
+`backend/toys.py` also defines `{toy}_d8_M5000`, the finite-data counterparts of the production toys: same prior, N=40 and architecture, but one fixed training ensemble of M=5000 noisy Ce, and one training stage (k=0..700, cosine outer lr). `train_M5000.sh` trains all seven, in about 35 min to 1 h 30 each on one GPU.
 
 They go through steps 1 to 4 with `--data M5000`. Two points differ from M=inf:
 - `best_k` is chosen by `toy_logscore_scsi.py` (step 2), as the argmax of the log-score trajectory, so step 2 must run before `toy_W1_scsi.py` (step 3);

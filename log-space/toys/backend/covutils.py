@@ -6,7 +6,7 @@ import math
 import numpy as np
 import torch
 
-from scsi import DT, wishart_channel, safe_eigvalsh
+from .scsi import DT, wishart_channel, safe_eigvalsh
 
 def functional_pit(Cval, N, C_draws, stat_fn, gen=None):
     """PIT of an observed scalar functional stat_fn(Cval) under the posterior predictive law (draw C from the

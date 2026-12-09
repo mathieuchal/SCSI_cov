@@ -18,9 +18,9 @@ that first). Resumable: checkpoints already in the curves, and a "scsi" entry al
 """
 import argparse, gc, json, time
 import torch
-from toys import make_toy
-from w1 import AGGS, w1_scsi
-from runs import checkpoints, select_toys
+from backend.toys import make_toy
+from evaluation.w1 import AGGS, w1_scsi
+from evaluation.runs import checkpoints, select_toys
 from toy_W1_oracle import common_args, open_w1, reference
 import paths
 

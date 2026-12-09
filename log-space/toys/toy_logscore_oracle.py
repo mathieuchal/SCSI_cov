@@ -20,11 +20,11 @@ Resumable per entry; a file computed with another (J, n_val, val_seed) raises.
 """
 import argparse, json, os
 import torch
-from toys import make_toy
-from logscore import log_score_oracle, log_score_iwml
-from toy_data import val_pairs, val_seed, iwml_logscore_fit
+from backend.toys import make_toy
+from evaluation.logscore import log_score_oracle, log_score_iwml
+from evaluation.toy_data import val_pairs, val_seed, iwml_logscore_fit
 import paths
-from runs import select_toys
+from evaluation.runs import select_toys
 
 
 def check_key(d, key, prefix, path):

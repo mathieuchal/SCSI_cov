@@ -15,10 +15,10 @@ in the file are kept; another (n_test, n_ref, J) raises. --ref_only only builds 
 """
 import argparse, json, os, time
 import torch
-from toys import make_toy
-from toy_data import make_testset, iwml_w1
-from w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwml
-from runs import select_toys
+from backend.toys import make_toy
+from evaluation.toy_data import make_testset, iwml_w1
+from evaluation.w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwml
+from evaluation.runs import select_toys
 import paths
 
 

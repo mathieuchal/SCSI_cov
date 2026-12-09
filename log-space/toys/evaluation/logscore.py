@@ -12,10 +12,10 @@ and toy_logscore_scsi.py.
 """
 import math, time
 import torch
-from scsi import DT
-from covutils import wishart_logscore, iw_marginal_logpdf, log_mvgamma
-from toys import IWToy
-from runs import load_scsi
+from backend.scsi import DT
+from backend.covutils import wishart_logscore, iw_marginal_logpdf, log_mvgamma
+from backend.toys import IWToy
+from .runs import load_scsi
 
 
 def mc_logscore(Ce_val, N, Cs, device, chunk=50000):

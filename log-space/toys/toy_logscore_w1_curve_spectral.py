@@ -14,7 +14,7 @@ import json
 import numpy as np
 import matplotlib.pyplot as plt
 import toy_logscore_w1_curve as base
-from plotstyle import AQUA
+from backend.plotstyle import AQUA
 import paths
 
 GREEN = AQUA

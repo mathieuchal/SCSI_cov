@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 import torch
 import torch.nn as nn
 
-from model import Drift, make_drift
+from .model import Drift, make_drift
 
 torch.set_default_dtype(torch.float32)
 DT = torch.float64  # dtype for matrix functions / simulation

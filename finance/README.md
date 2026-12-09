@@ -8,7 +8,7 @@ next 21 days, on:
 - the coverage of the predictive intervals;
 - the predictive log-scores.
 
-The model, sampler and scores are in `../log-space/toys` (`scsi.py`, `model.py`, `covutils.py`, `plotstyle.py`),
+The model, sampler and scores are in `../log-space/toys/backend` (`scsi.py`, `model.py`, `covutils.py`, `plotstyle.py`),
 which the scripts import. Setup: see `../log-space/toys/README.md` (venv in `../log-space/.venv`; a CUDA GPU is
 needed for step 1, not for the others). All commands are run from `finance/`, and logs go to `../log-space/logs/`.
 
