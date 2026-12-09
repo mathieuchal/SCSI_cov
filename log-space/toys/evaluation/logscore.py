@@ -12,7 +12,7 @@ and toy_logscore_scsi.py.
 """
 import math, time
 import torch
-from backend.scsi import DT
+from backend.linalg import DT
 from backend.covutils import wishart_logscore, iw_marginal_logpdf, log_mvgamma
 from backend.toys import IWToy
 from .runs import load_scsi

@@ -1,2 +1,9 @@
-"""SC-SI backend: the model (scsi.py: coordinates, sampler, EM loop; model.py: drift networks), the baselines and
-scores (covutils.py), the toy priors and their oracle samplers (toys.py), the figure style (plotstyle.py)."""
+"""SC-SI backend:
+  scsi.py      the self-consistent EM loop (SCSI) and its configuration (SCSIConfig)
+  charts.py    the coordinates of a covariance matrix: log (Sym), Cholesky (Chol), spectral (Spec)
+  sampler.py   the interpolant and its sampler: Follmer SDE or ODE (Sampler)
+  model.py     the drift networks (DriftNet and its architectures)
+  linalg.py    the Wishart channel and the linear algebra helpers
+  covutils.py  the baselines (IW-ML, OAS, LW-NLS, RIE) and the scores
+  toys.py      the toy priors and their oracle samplers
+  plotstyle.py the figure style"""

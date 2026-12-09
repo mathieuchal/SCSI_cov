@@ -37,7 +37,7 @@ import math
 import numpy as np
 import torch
 
-from .scsi import DT, wishart_channel
+from .linalg import DT, wishart_channel
 from .covutils import sample_iw
 
 
@@ -290,7 +290,7 @@ def givens_step(U: torch.Tensor, energy_fn, step_size: float, gen=None):
     device, dtype = U.device, U.dtype
     i, j = torch.randperm(p, generator=gen)[:2].tolist()
     # gen is always a CPU generator in this codebase: draw on CPU then move to U's device (same pattern
-    # as scsi.wishart_channel) -- torch.randn/rand error if device and generator disagree.
+    # as linalg.wishart_channel) -- torch.randn/rand error if device and generator disagree.
     theta = torch.randn(B, dtype=dtype, generator=gen).to(device) * step_size
     c, s = torch.cos(theta), torch.sin(theta)
     G = torch.eye(p, device=device, dtype=dtype).unsqueeze(0).repeat(B, 1, 1)

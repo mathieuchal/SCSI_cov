@@ -1,5 +1,5 @@
 """Same figure as toy_logscore_w1_curve.py (median-W1 version, heteroskedastic toy left out), with the spectral-chart
-SC-SI runs (paths.SPECTRAL: scsi.Spec, trained by train_spectral.sh) overlaid in green in the IW-RI and iso-diagonal
+SC-SI runs (paths.SPECTRAL: charts.Spec, trained by train_spectral.sh) overlaid in green in the IW-RI and iso-diagonal
 columns: log-score gap to the oracle (top) and W1 (bottom), along training. Also writes a summary table at best_k
 (the last checkpoint) of the spectral and production runs, the oracle and IW-ML.
 

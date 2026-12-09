@@ -32,7 +32,7 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 |---|---|
 | `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID`; the spectral runs (`SPECTRAL`) |
 | `backend/toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
-| `backend/scsi.py`, `backend/model.py` | SC-SI: the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral), the sampler (`Sampler`: Föllmer SDE or ODE), the EM loop; the drift networks |
+| `backend/scsi.py`, `charts.py`, `sampler.py`, `model.py`, `linalg.py` | SC-SI: the EM loop (`SCSI`, `SCSIConfig`); the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral); the sampler (`Sampler`: Föllmer SDE or ODE); the drift networks (`DriftNet`); the Wishart channel and linear algebra |
 | `toy_train.py`, `train_inf.sh`, `train_M5000.sh`, `train_spectral.sh` | training (SC-SI, self-consistent EM) |
 | `backend/covutils.py`, `backend/plotstyle.py` | IW-ML, point estimators and scores; the figure style (also used by `finance/`) |
 | `evaluation/toy_data.py` | the evaluation data: validation pairs of the log-score, the 128 test tasks of W1, the IW-ML fit ensemble |
@@ -149,7 +149,7 @@ Nothing is recomputed in step 4: steps 1–3 produce every number.
 
 ## The spectral runs (M=inf)
 
-For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `scsi.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`scsi.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`paths.SPECTRAL_ARGS`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
+For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `charts.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`charts.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`paths.SPECTRAL_ARGS`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
 
 ```bash
 bash train_spectral.sh      # training, log-score (trajectory at J=2e5, best_k at J=2e6) and W1, about 3 h on one GPU

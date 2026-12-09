@@ -21,7 +21,7 @@ IW-ML fit ensemble:
 """
 import os
 import torch
-from backend.scsi import wishart_channel
+from backend.linalg import wishart_channel
 from backend.covutils import IWPrior
 import paths
 

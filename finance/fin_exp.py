@@ -17,7 +17,9 @@ import torch
 
 # shared code: scsi / model / covutils (and plotstyle) are the single copies maintained in log-space/toys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
-from backend.scsi import SCSI, SCSIConfig, Sym, DT, safe_eigvalsh, empirical_cov
+from backend.scsi import SCSI, SCSIConfig
+from backend.charts import Sym
+from backend.linalg import DT, safe_eigvalsh, empirical_cov
 from backend.model import make_drift
 from backend.covutils import (IWPrior, oas_shrink, nls_shrink, rie_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit, daily_return_logscore, daily_t_logscore,
                       coverage_from_pit, bootstrap_ci, worst_case_pit_ks)

@@ -15,7 +15,7 @@ ARCH = {"iw_ri": "mlp_w512_d4", "iw_nonri": "mlp_w512_d4", "factor": "mlp_w512_d
 RES = {"inf": "results/toys_M=-1", "M5000": "results/toys_M=5000"}
 FIGS = {"inf": "figs", "M5000": "figs_M=5000"}
 REGIMES = tuple(RES)
-# spectral-chart runs (scsi.Spec, rotationally invariant priors), M=inf only, with the hyperparameters of the former
+# spectral-chart runs (charts.Spec, rotationally invariant priors), M=inf only, with the hyperparameters of the former
 # spectra-space runs: {base: n_outer}, one training stage (cosine outer lr over k=1..n_outer, no resume).
 # Their best_k is the last checkpoint (as every M=inf run); log-score trajectory over every checkpoint at J=2e5, best_k
 # at J=2e6.

@@ -15,7 +15,7 @@ Used by toy_W1_oracle.py and toy_W1_scsi.py.
 import math, os, time
 import numpy as np, torch
 from scipy import stats as sps
-from backend.scsi import DT
+from backend.linalg import DT
 from .runs import load_scsi
 
 STATS = ["logdet", "logcond", "top_share", "ldv_top", "ldv_bot", "corr01"]
