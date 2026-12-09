@@ -13,16 +13,16 @@ takes the scripts' --select_seed / --report_seed (default 2000 / 2001: independe
 no selection bias). The versioned M=inf files use 1000 for both roles (one set; best_k is the last checkpoint).
 
 IW-ML fit ensemble:
-  W1 (toy_W1_oracle.py)         : Generator(1000+seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
+  W1 (toy_W1_oracle.py)         : Generator(1000 + the run's seed, run_seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
                                   or m_inf=5000 for M=inf; fit cached in {toy}_iwfit_ref.pt
   log-score, finite             : the same (same cache)
   log-score, M=inf              : the m_inf Ce that follow the report pairs in Generator(report seed), fitted afresh
                                   on the GPU -- kept as computed for the paper (it differs from the W1 fit ensemble)
 """
-import os
+import json, os
 import torch
 from backend.linalg import wishart_channel
-from backend.covutils import IWPrior
+from backend.baselines import IWPrior
 import paths
 
 M_INF = 5000                                       # IW-ML fit ensemble size for M=inf (toy_train's E-step batch)
@@ -59,18 +59,24 @@ def fit_iw_cached(Ce_tr, N, cache, iters=800):
     return iw
 
 
-def iwml_w1(toy, seed=0, m_inf=M_INF):
-    """IW-ML of the W1 evaluation (and of the finite-data log-score): fitted on Generator(1000+seed), M (or m_inf) Ce"""
-    g = torch.Generator().manual_seed(1000 + seed)
+def run_seed(toy):
+    """training seed of the toy's production run (recorded by toy_train.py in its _train.json)"""
+    return json.load(open(f"{paths.res_dir(toy.name)}/{toy.name}_{paths.tag(toy.name)}_train.json"))["seed"]
+
+
+def iwml_w1(toy, m_inf=M_INF):
+    """IW-ML of the W1 evaluation (and of the finite-data log-score): fitted on Generator(1000 + the run's seed), M (or
+    m_inf) Ce -- with finite data, exactly the training ensemble of SC-SI"""
+    g = torch.Generator().manual_seed(1000 + run_seed(toy))
     Ce_tr = wishart_channel(toy.sample_prior(toy.M if toy.M > 0 else m_inf, g), toy.N, g)
     return fit_iw_cached(Ce_tr, toy.N, f"{paths.res_dir(toy.name)}/{toy.name}_iwfit_ref.pt")
 
 
-def iwml_logscore_fit(toy, n_val, pair_seed, seed=0, device="cpu", m_inf=M_INF):
-    """IW-ML of the log-score (see the module docstring): finite data, that of W1 (training seed `seed`); M=inf, fitted
-    on the m_inf Ce drawn after the n_val report pairs from Generator(pair_seed)"""
+def iwml_logscore_fit(toy, n_val, pair_seed, device="cpu", m_inf=M_INF):
+    """IW-ML of the log-score (see the module docstring): finite data, that of W1; M=inf, fitted on the m_inf Ce drawn
+    after the n_val report pairs from Generator(pair_seed)"""
     if toy.M != -1:
-        return iwml_w1(toy, seed)
+        return iwml_w1(toy)
     g = torch.Generator().manual_seed(pair_seed)
     _pairs(toy, n_val, g, device)                                        # the pairs come first in the stream
     return IWPrior(wishart_channel(toy.sample_prior(m_inf, g), toy.N, g).to(device), toy.N, iters=800)

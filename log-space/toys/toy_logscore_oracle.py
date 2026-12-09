@@ -46,7 +46,6 @@ def common_args(ap):
     paths.add_data_arg(ap)
     ap.add_argument("--J", type=int, default=2000000, help="posterior draws per validation pair, for every method")
     ap.add_argument("--n_val", type=int, default=10)
-    ap.add_argument("--seed", type=int, default=0, help="toy_train.py's --seed (the IW-ML fit of finite data)")
     ap.add_argument("--select_seed", type=int, default=2000, help="seed of the selection pairs of a new results file "
                     "(an existing file keeps the seed it records)")
     ap.add_argument("--report_seed", type=int, default=2001, help="seed of the report pairs of a new results file")
@@ -94,7 +93,8 @@ if __name__ == "__main__":
                 print(f"  oracle {o['mean']:.3f} +- {o['se']:.3f}  (ESS min {min(o['ess']):.0f}, {o['sec']:.0f}s)"
                       + (f"  exact {ref['oracle_exact']['mean']:.3f}" if "oracle_exact" in ref else ""), flush=True)
             if "iw_ml" not in ref and not a.no_iw:
-                iw = iwml_logscore_fit(toy, a.n_val, seeds["report"], a.seed, device)
+                #Fit IW prior by MLE for log-score and W1 metrics
+                iw = iwml_logscore_fit(toy, a.n_val, seeds["report"], device)
                 ref["iw_ml"] = log_score_iwml(iw, Ce_cal, Ce_val, a.J, device); save()
                 print(f"  iw_ml {ref['iw_ml']['mean']:.3f}  ({ref['iw_ml']['sec']:.0f}s)", flush=True)
             save()

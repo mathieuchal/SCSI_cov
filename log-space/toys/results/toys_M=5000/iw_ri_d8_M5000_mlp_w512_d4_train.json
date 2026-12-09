@@ -771,5 +771,6 @@
  },
  "w1_curve_n_test": 128,
  "w1_curve_n_ref": 2048,
- "w1_curve_J": 1024
+ "w1_curve_J": 1024,
+ "seed": 0
 }

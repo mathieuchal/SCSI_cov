@@ -56,7 +56,6 @@ def reference(toy, a, device="cpu"):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     common_args(ap)
-    ap.add_argument("--seed", type=int, default=0, help="toy_train.py's --seed (IW-ML fit ensemble)")
     ap.add_argument("--ref_only", action="store_true", help="only build the reference cache {toy}_ref.pt")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
@@ -71,7 +70,7 @@ if __name__ == "__main__":
             continue
         Ce, ref_stats = reference(toy, a)
         for m in todo:
-            s = w1_oracle_floor(ref_stats) if m == "oracle" else w1_iwml(iwml_w1(toy, a.seed), Ce, a.J, ref_stats)
+            s = w1_oracle_floor(ref_stats) if m == "oracle" else w1_iwml(iwml_w1(toy), Ce, a.J, ref_stats)
             for agg in AGGS:
                 W[agg][m] = s[agg]
             json.dump(W, open(path, "w"), indent=1)

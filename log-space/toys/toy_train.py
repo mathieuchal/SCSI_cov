@@ -154,9 +154,10 @@ if __name__=='__main__':
     torch.save({"state": zb["state"], **{k: zb[k] for k in NORM_KEYS[cfg.model.head]}, "k": zb["k"], "N": zb["N"], "d": zb["d"],
                 "hidden": zb["hidden"], "depth": zb["depth"], "arch": zb["arch"], "nhead": zb["nhead"], "scsi": zb.get("scsi", {})},
                f"{a.out_dir}/{stem}_model.pt")
-    # best_k, training time, M, N, d (a resumed run keeps the other fields of its _train.json)
+    # best_k, training time, M, N, d and the seed, which the evaluation reads to rebuild the training ensemble (IW-ML);
+    # a resumed run keeps the other fields of its _train.json
     tr_path = f"{a.out_dir}/{stem}_train.json"
     tr = json.load(open(tr_path)) if resume_ckpt is not None and os.path.exists(tr_path) else {}
-    tr.update({"best_k": best_k, "fit_sec": time.time() - t0, "M": toy.M, "N": N, "d": d})
+    tr.update({"best_k": best_k, "fit_sec": time.time() - t0, "M": toy.M, "N": N, "d": d, "seed": a.seed})
     json.dump(tr, open(tr_path, "w"), indent=1)
     print(f"{stem}: best_k = {best_k} (the last checkpoint)  fit {time.time()-t0:.0f}s")
