@@ -547,36 +547,17 @@ class IsoDiagToy(HMCToy):
         return Cs
 
 
-# the toys of the experiments: d=8 (M=inf and M=5000) and the larger-d scaling tests
+# the toys of the experiments: d=8, M=inf and M=5000
 TOYS = {
     "iw_ri_d8_inf":    lambda: IWToy("iw_ri_d8_inf", 8, 40, -1, "ri", 16.0),
-    "iw_ri_d16_inf":   lambda: IWToy("iw_ri_d16_inf", 16, 80, -1, "ri", 32.0),  # scaling test: p=136 coord-space (>>32 LAPACK-bug threshold)
     "iw_nonri_d8_inf": lambda: IWToy("iw_nonri_d8_inf", 8, 40, -1, "nonri", 16.0),
-    "iw_nonri_d16_inf": lambda: IWToy("iw_nonri_d16_inf", 16, 80, -1, "nonri", 32.0),  # same N/d, kappa0/d ratios as iw_ri_d16_inf
     "factor_d8_inf":   lambda: FactorToy("factor_d8_inf", 8, 40, -1),
-    "factor_d16_inf":  lambda: FactorToy("factor_d16_inf", 16, 80, -1),
     "iso_diag_d8_inf": lambda: IsoDiagToy("iso_diag_d8_inf", 8, 40, -1),
-    "iso_diag_d16_inf": lambda: IsoDiagToy("iso_diag_d16_inf", 16, 80, -1),
     "ar1_d8_inf":      lambda: AR1Toy("ar1_d8_inf", 8, 40, -1),
-    "ar1_d16_inf":     lambda: AR1Toy("ar1_d16_inf", 16, 80, -1, rho_min=0.3, rho_max=0.9),
     "hetero_d8_inf":   lambda: HeteroskedasticToy("hetero_d8_inf", 8, 40, -1, r=3,
                                                     scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "hetero_d16_inf":  lambda: HeteroskedasticToy("hetero_d16_inf", 16, 80, -1, r=3,
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "iw_ri_d20_inf":    lambda: IWToy("iw_ri_d20_inf", 20, 100, -1, "ri", 40.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d16_inf
-    "iw_nonri_d20_inf": lambda: IWToy("iw_nonri_d20_inf", 20, 100, -1, "nonri", 40.0),
-    "iw_ri_d30_inf":    lambda: IWToy("iw_ri_d30_inf", 30, 150, -1, "ri", 60.0),      # same d/N=0.2 ratio, kappa0/d=2.0 as iw_ri_d20_inf
-    "iw_nonri_d30_inf": lambda: IWToy("iw_nonri_d30_inf", 30, 150, -1, "nonri", 60.0),
-    "hetero_d20_inf":  lambda: HeteroskedasticToy("hetero_d20_inf", 20, 100, -1, r=3,  # same d/N=0.2 ratio as hetero_d16_inf
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "hetero_d20_inf_wide":  lambda: HeteroskedasticToy("hetero_d20_inf_wide", 20, 100, -1, r=3,  # same as hetero_d20_inf but
-                                                    scale_min=0.4, scale_max=0.8, d_min=0.1, d_max=3.0),  # wider d_min/d_max: test
-                                                    # whether spacing out the idiosyncratic-variance order statistics (the smallest
-                                                    # eigenvalue is the min of p draws from U(d_min,d_max), which concentrates near
-                                                    # d_min as p grows) eases learning of the bottom-eigenvector directional variance
     "diag_d8_inf":     lambda: DiagToy("diag_d8_inf", 8, 40, -1),
-    "diag_d16_inf":    lambda: DiagToy("diag_d16_inf", 16, 80, -1),
-    # finite-data counterparts of the d=8 production toys: same priors and N=40, one fixed training ensemble of M=5000 Ce
+    # finite-data counterparts: same priors and N=40, one fixed training ensemble of M=5000 Ce
     "iw_ri_d8_M5000":    lambda: IWToy("iw_ri_d8_M5000", 8, 40, 5000, "ri", 16.0),
     "iw_nonri_d8_M5000": lambda: IWToy("iw_nonri_d8_M5000", 8, 40, 5000, "nonri", 16.0),
     "factor_d8_M5000":   lambda: FactorToy("factor_d8_M5000", 8, 40, 5000),

@@ -65,7 +65,7 @@ def worst_case_pit_ks(Ce_val, N, Cs, Ce_cal, gen=None):
     Motivation: the aggregate posterior-predictive log-score (posterior_predictive_logscore) can keep
     improving well past the point where individual statistics like log condition number or top-eigenvalue
     share start degrading, trading them off against others (e.g. directional variance along the bottom
-    eigenvector) that dominate the aggregate density fit -- see the iw_ri_d20 checkpoint sweeps. Selecting on
+    eigenvector) that dominate the aggregate density fit (seen in checkpoint sweeps of larger-d IW toys). Selecting on
     the worst tracked functional instead avoids being blind to that trade-off.
 
     Cs: (M,J,d,d) posterior draws conditioned on Ce_cal. Returns (worst_ks, {name: ks}). Lower is better.
