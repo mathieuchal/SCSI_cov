@@ -589,7 +589,7 @@ class SCSI:
 
            resume: optional dict to continue a previous run instead of starting from the sampleable-prior
            init -- {"net_state", "ema_state", "norm" (the head's statistics; or "mu", "sd" for the residual head), "gen_state" (optional, this SCSI's own self.gen,
-           CPU ByteTensor), "dgen_state" (optional), "start_k"} as saved by toy_train.py's checkpoint callback. The outer lr ceiling
+           CPU ByteTensor), "dgen_state" (optional), "start_k"} as saved by toy_train.py's checkpoint callback (the callback argument). The outer lr ceiling
            is then held at cfg.resume_lr. Skips _fit_init_prior
            and the step-1 fit entirely; the outer loop resumes at start_k+1. Network architecture (hidden/
            depth) must already match cfg (the caller is responsible for constructing SCSI(cfg) accordingly)."""

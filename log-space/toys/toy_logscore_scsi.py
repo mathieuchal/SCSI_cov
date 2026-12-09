@@ -6,8 +6,8 @@ IW-ML) are scored on the SAME pairs at the same J by toy_logscore_oracle.py; the
   1. trajectory, selection pairs: every checkpoint of --ks -> the run's {stem}_train.json
        "val_curve" {k: mean log-score}, "val_curve_per_task" {k: per-pair log-scores} (checkpoints scored before
        per-pair values were kept have only the mean), "val_curve_J", "val_curve_n_val", "val_curve_val_seed"
-  2. best_k: finite data, argmax of val_curve (toy_train.py's choice is kept as "best_k_orig"); M=inf (production
-       and spectral runs), the run's own best_k (the last checkpoint, imposed by toy_train.py), unchanged
+  2. best_k: finite data, argmax of val_curve; M=inf (production and spectral runs), the run's own best_k (the last
+       checkpoint, set by toy_train.py), unchanged
   3. report pairs: the run at best_k -> {toy}_logscore.json "scsi" (with --tag: "scsi_{tag}") {tag, k, mean, se, per_task, ess, sec}, next to
        the references. M=inf: the report pairs are the selection pairs, so best_k is scored once for both.
 Resumable: checkpoints already in val_curve, and a "scsi" entry already at (tag, best_k), are skipped. A file computed
@@ -76,12 +76,10 @@ if __name__ == "__main__":
         # 2. best_k
         if argmax:
             vc = {int(k): v for k, v in tr["val_curve"].items()}
-            tr.setdefault("best_k_orig", tr["best_k"])
             tr["best_k"] = max(vc, key=vc.get)
             save_tr()
         best_k = tr["best_k"]
-        print(f"  {stem}: best_k = {best_k}" + (f" (argmax of val_curve; toy_train.py picked {tr['best_k_orig']})"
-                                                if argmax else " (the run's own)"), flush=True)
+        print(f"  {stem}: best_k = {best_k}" + (" (argmax of val_curve)" if argmax else " (the run's own)"), flush=True)
 
         # 3. report pairs: the run at best_k
         if a.no_report:

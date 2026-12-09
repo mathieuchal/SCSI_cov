@@ -7,8 +7,8 @@ Test tasks of W1: make_testset, 128 (C, Ce) from Generator(777).
 Validation pairs (Ce_cal, Ce_val) of the log-score: n_val latent C from the prior, two noisy observations each. Two
 roles: "select" (the trajectory along training and, with finite data, the choice of best_k) and "report" (the value at
 best_k in {toy}_logscore.json, read by the tables). val_seed(toy, role):
-  M=inf  : None for both roles = the pairs REPLAYED from toy_train.py: Generator(1000+seed), the first draws of its
-           stream (nothing is drawn before C_val in infinite mode). One set: trajectory and report share it.
+  M=inf  : None for both roles = the first draws of Generator(1000+seed), the stream of toy_train.py's former
+           validation pairs (up to tag pre-callback-removal). One set: trajectory and report share it.
   finite : independent pairs, Generator(2000) to select, Generator(2001) to report, so the reported value carries no
            selection bias. (To move M=inf to independent pairs as well, give it SEEDS here.)
 
@@ -16,7 +16,7 @@ IW-ML fit ensemble:
   W1 (toy_W1_oracle.py)         : Generator(1000+seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
                                   or m_inf=5000 for M=inf; fit cached in {toy}_iwfit_ref.pt
   log-score, finite             : the same (same cache)
-  log-score, M=inf              : the m_inf Ce that follow the replayed pairs in toy_train.py's stream, fitted afresh on
+  log-score, M=inf              : the m_inf Ce that follow these pairs in Generator(1000+seed), fitted afresh on
                                   the GPU -- kept as computed for the paper (it differs from the W1 fit ensemble)
 """
 import os
@@ -37,7 +37,7 @@ def make_testset(toy, n=128, seed=777):
 
 
 def val_seed(toy, role):
-    """generator seed of the validation pairs of a role, None = replayed from toy_train.py"""
+    """generator seed of the validation pairs of a role, None = the first draws of Generator(1000+seed) (M=inf)"""
     assert role in SEEDS, role
     return None if toy.M == -1 else SEEDS[role]
 

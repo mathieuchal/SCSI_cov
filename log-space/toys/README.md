@@ -76,11 +76,11 @@ The run is fully seeded. The weights, the normalisation, the three generator sta
 |---|---|
 | `{STEM}_k{k}.pt` | checkpoint at outer iteration k (about every 20 iterations) |
 | `{STEM}_model.pt` | the `best_k` checkpoint |
-| `{STEM}_train.json` | `best_k`, `val_curve_orig`, `fit_sec`, `M`, `N`, `d` |
+| `{STEM}_train.json` | `best_k`, `fit_sec`, `M`, `N`, `d` |
 
-`best_k` is the checkpoint the run reports. With infinite data, it is the last checkpoint (k=1000, k=2000 for AR(1)): there is no overfitting, and this is imposed whatever the command line says. With finite data, it is chosen at evaluation by the log-score (step 2).
+`best_k` is the checkpoint the run reports. `toy_train.py` sets it to the last checkpoint (k=1000, k=2000 for AR(1)), the reported one with infinite data (no overfitting). With finite data, it is chosen at evaluation by the log-score (step 2).
 
-`val_curve_orig` is the validation score of the training callback (300 pairs, J=64 draws). It is too noisy to select on and is not used by the evaluation. It is kept because its draws are part of the training random stream: removing it would change every checkpoint.
+The versioned runs were trained up to the git tag `pre-callback-removal`, when `toy_train.py` also scored 300 validation pairs (J=64) at each checkpoint. Those draws were part of the training random stream, so these runs are reproduced bit for bit from that tag, not from the current code.
 
 ## 2. Log-score: `toy_logscore_oracle.py` and `toy_logscore_scsi.py`
 
@@ -92,7 +92,7 @@ python toy_logscore_scsi.py   > ../logs/logscore_scsi.log 2>&1     # SC-SI: traj
 For the M=5000 runs, the same commands with `--data M5000`. This also holds for steps 3 and 4.
 
 The predictive log-score of a method is `log (1/J) Σ_j p(Ce_val | C_j)`, with `C_j` drawn from its posterior given `Ce_cal`, averaged over 10 validation pairs (`Ce_cal`, `Ce_val`) that share a latent C. Every method is scored on the same pairs with the same J = 2·10⁶ draws, so the gap to the oracle is paired pair by pair. The pairs are defined in `toy_data.py`:
-- M=inf: the first validation pairs of `toy_train.py`, replayed from `Generator(1000+seed)`;
+- M=inf: the first draws of `Generator(1000+seed)` (the stream of `toy_train.py`'s former validation pairs), one set for both roles;
 - finite data: independent pairs, `Generator(2000)` to select `best_k` and `Generator(2001)` to report it, so the reported value carries no selection bias.
 
 `toy_logscore_oracle.py` scores the oracle (Monte Carlo, by direct draws or HMC, plus the closed form `oracle_exact` for the IW toys) and IW-ML (an inverse-Wishart prior fitted by maximum likelihood). `toy_logscore_scsi.py` then:
@@ -103,7 +103,7 @@ The predictive log-score of a method is `log (1/J) Σ_j p(Ce_val | C_j)`, with `
 | file | content |
 |---|---|
 | `{toy}_logscore.json` | `toy`, `n_val`, `J`, `N`, `d`, `val_seed` (null = replayed pairs), `oracle` (and `oracle_exact`), `iw_ml`, `scsi` = {`tag`, `k`=best_k, `mean`, `se`, `per_task`, `ess`, `sec`} |
-| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed`; with finite data also `val_ref` (oracle and IW-ML on the selection pairs) and `best_k_orig` (the callback choice, for reference) |
+| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed`; with finite data also `val_ref` (oracle and IW-ML on the selection pairs) |
 
 A point of the trajectory costs about one GPU minute.
 
