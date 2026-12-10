@@ -7,8 +7,8 @@
 #   W1           trajectory over every checkpoint and best_k
 # Tag paths.SPECTRAL_TAG; outputs in results/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
 # {toy}_logscore.json and {toy}_W1.json, next to the production run's "scsi"), logs in ../logs/. The oracle and IW-ML
-# references are those of the production runs (same pairs and test tasks): run toy_logscore_oracle.py and
-# toy_W1_oracle.py first. A run already trained is skipped and the evaluations are resumable.
+# references are those of the production runs (same pairs and test tasks; evaluate.py computes them if missing). A run
+# already trained is skipped and the evaluations are resumable.
 #
 #   bash train_spectral.sh             (from log-space/toys; master log ../logs/train_spectral.log)
 #   DRY=1 bash train_spectral.sh       (print the commands, run nothing)
@@ -35,7 +35,7 @@ for T in ${TOYS//,/ }; do
   if [ -f $R/${S}_k${K}.pt ]; then echo "=== $S (k=0..$K) already trained, skipped"; continue; fi
   run "python toy_train.py --toy $T --tag $TAG $ARGS $TH --n_outer $K" ${S}_train.log
 done
-run "python toy_logscore_scsi.py --toys $TOYS --tag $TAG --J 200000 --no_report" logscore_${TAG}_trajectory.log
-run "python toy_logscore_scsi.py --toys $TOYS --tag $TAG --ks best" logscore_${TAG}_best.log
-run "python toy_W1_scsi.py --toys $TOYS --tag $TAG" W1_${TAG}.log
+run "python evaluate.py logscore --toys $TOYS --tag $TAG --J 200000 --no_report" logscore_${TAG}_trajectory.log
+run "python evaluate.py logscore --toys $TOYS --tag $TAG --ks best" logscore_${TAG}_best.log
+run "python evaluate.py w1 --toys $TOYS --tag $TAG" W1_${TAG}.log
 echo "=== all done $(date -u)"

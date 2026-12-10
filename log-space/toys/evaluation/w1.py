@@ -5,17 +5,18 @@ directional variance along the top / bottom empirical eigenvector of Ce, correla
 and per task: W1(method, oracle) / sd(oracle); aggregated over the tasks by the mean and by the median; the value is
 the average over the statistics (w1_summary).
 
-The oracle reference draws (direct, or HMC with 8 chains, seed 4242) are cached in {toy}_ref.pt. One function per
-method, each returning w1_summary's {agg: {"value", "detail": {stat: {"w1", "std"}}}}:
+The oracle reference draws (direct, or HMC with 8 chains) are cached in {toy}_ref.pt. One function per method, each
+returning w1_summary's {agg: {"value", "detail": {stat: {"w1", "std"}}}} (seeds: protocol.SEEDS):
   w1_oracle_floor : the sampling floor, W1 between the two halves of the reference draws
-  w1_iwml         : a fitted IW-ML prior (toy_data.iwml_w1), J draws per task, seed 99
-  w1_scsi         : an SC-SI checkpoint, J draws per task, seed 99, TF32 during sampling
-Used by toy_W1_oracle.py and toy_W1_scsi.py.
+  w1_iwml         : a fitted IW-ML prior (toy_data.iwml_w1), J draws per task
+  w1_scsi         : an SC-SI checkpoint, J draws per task, TF32 during sampling
+Used by evaluate.py.
 """
 import math, os, time
 import numpy as np, torch
 from scipy import stats as sps
 from backend.linalg import DT
+from .protocol import SEEDS
 from .runs import load_scsi
 
 STATS = ["logdet", "logcond", "top_share", "ldv_top", "ldv_bot", "corr01"]
@@ -53,7 +54,7 @@ def get_reference(toy, Ce, n_ref, cache, warmup=1500):
         return z["Cs"].to(DT).to(Ce.device), z.get("diag", {})
     orig_device = Ce.device
     Ce = Ce.to(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
-    g = torch.Generator().manual_seed(4242)
+    g = torch.Generator().manual_seed(SEEDS["reference"])
     t0 = time.time(); diag = {}
     if toy.exact:
         Cs = toy.ref_posterior(Ce, n_ref, g)
@@ -100,14 +101,14 @@ def w1_oracle_floor(ref_stats):
 
 
 def w1_iwml(iw, Ce, J, ref_stats):
-    return w1_summary(stats_np(iw.sample_posterior(Ce, J, gen=torch.Generator().manual_seed(99)), Ce), ref_stats)
+    return w1_summary(stats_np(iw.sample_posterior(Ce, J, gen=torch.Generator().manual_seed(SEEDS["w1_draws"])), Ce), ref_stats)
 
 
 def w1_scsi(toy, path, Ce, J, ref_stats, threads=4, chunk=131072, n_steps=None):
     """SC-SI checkpoint at path; n_steps = SDE steps (None: the model's default, Delta t = 1/64)"""
     m, _ = load_scsi(toy, path, threads)
     torch.backends.cuda.matmul.allow_tf32 = True           # sampling only (~4x faster, W1 unchanged to 4 decimals)
-    Cs = m.sample_posterior(Ce, J, gen=torch.Generator(device=m.device).manual_seed(99), chunk=chunk, n_steps=n_steps)
+    Cs = m.sample_posterior(Ce, J, gen=torch.Generator(device=m.device).manual_seed(SEEDS["w1_draws"]), chunk=chunk, n_steps=n_steps)
     torch.backends.cuda.matmul.allow_tf32 = False
     del m
     s = w1_summary(stats_np(Cs, Ce), ref_stats)

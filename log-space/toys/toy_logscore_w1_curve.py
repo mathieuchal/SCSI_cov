@@ -2,11 +2,11 @@
 EM outer iteration k -- one column per toy, two separate y-axes (no dual axis).
 
 Inputs
-  log-score (toy_logscore_oracle.py / toy_logscore_scsi.py, J=2e6, 10 validation pairs): SC-SI trajectory = "val_curve" of the run's
+  log-score (evaluate.py logscore, J=2e6, 10 validation pairs): SC-SI trajectory = "val_curve" of the run's
              results/toys_M=-1/{toy}_{TAGS[toy]}_train.json; oracle and IW-ML from results/toys_M=-1/{toy}_logscore.json
              (the oracle is the closed form for the IW toys, HMC/grid Monte-Carlo at the same J otherwise)
   W1 (default median over the test tasks, --mean the mean): SC-SI trajectory = "w1_curve_median" / "w1_curve_mean"
-             of the run's _train.json (toy_W1_scsi.py); IW-ML from results/toys_M=-1/{toy}_W1.json (toy_W1_oracle.py).
+             of the run's _train.json (evaluate.py w1); IW-ML from results/toys_M=-1/{toy}_W1.json (evaluate.py w1).
 
     python toy_logscore_w1_curve.py               -> figs/logscore_w1_vs_k_d8.png
     python toy_logscore_w1_curve.py --no_hetero   -> figs/logscore_w1_vs_k_d8_nohetero.png
@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backend.plotstyle import *
 import paths
+from evaluation.logscore import IW_EXACT_EXPECTED, paired
 
 setup()
 R = paths.res_dir("inf")                 # M=inf runs: their log-score trajectory and oracle share the validation pairs
@@ -27,20 +28,13 @@ TOYS = [("iw_ri_d8_inf", "IW, RI -- MLP-4 w512"), ("iw_nonri_d8_inf", "IW, non-R
         ("factor_d8_inf", "Factor -- MLP-4 w512"), ("iso_diag_d8_inf", "Iso-diagonal -- MLP-4 w1024"),
         ("ar1_d8_inf", "AR(1) -- ResNet-4 w1024"), ("diag_d8_inf", "Diagonal -- MLP-4 w512"),
         ("hetero_d8_inf", "Heteroskedastic -- MLP-4 w512")]
-STATS = ["logdet", "logcond", "top_share", "ldv_top", "ldv_bot", "corr01"]
 # production run of each toy (its _train.json holds the log-score trajectory val_curve)
 TAGS = paths.tags("inf")
 # common checkpoint grid for every toy (the AR1 ResNet one): 24, 60, 100..1000 by 40, then 1100..2000 by 100
 GRID = set(paths.GRID)                   # plotted checkpoints: the evaluation grid, and every k < 24
 COL_W = 2.35                    # inches per toy column (was 3.3): compact horizontally
-IW_EXACT_EXPECTED = -0.0010    # E[IW-ML - oracle] for iw_ri / iw_nonri d8 (closed form, 20000 pairs)
 LS_MAIN, LS_STRIP = (-3.4, 0.3), (-10.5, -3.4)   # shared log-score y-ranges (main panel, strip below the break)
 W1_MAIN, W1_STRIP = (0.0, 0.9), (0.9, 4.6)       # shared W1 y-ranges, linear (main panel, strip above the break)
-
-
-def paired(a, b):
-    x = np.array(a["per_task"]) - np.array(b["per_task"])
-    return x.mean(), x.std(ddof=1) / math.sqrt(len(x))
 
 
 def main(J=2000000, n_val=10, out=f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8.png", agg="median", toys=None, overlay=None):

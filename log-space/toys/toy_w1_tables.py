@@ -1,4 +1,4 @@
-"""W1 tables of the d=8 toys, from results/toys_M=-1/{toy}_W1.json (toy_W1_oracle.py, toy_W1_scsi.py): SC-SI (the production run at its best_k)
+"""W1 tables of the d=8 toys, from results/toys_M=-1/{toy}_W1.json (evaluate.py w1): SC-SI (the production run at its best_k)
 and IW-ML.
 
 W1 / ref-sd per statistic, aggregated over the 128 test tasks by the mean (table "mean") or the median (table "median");

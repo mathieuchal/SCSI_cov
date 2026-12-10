@@ -1,5 +1,5 @@
 """Train SC-SI on a toy ensemble (noisy Ce only) and save its checkpoints (the CK grid) and the model of best_k, the last
-checkpoint. No clean covariance is given to the learner. With finite data, toy_logscore_scsi.py then sets best_k to the
+checkpoint. No clean covariance is given to the learner. With finite data, evaluate.py logscore then sets best_k to the
 argmax of the log-score trajectory. (Up to tag pre-callback-removal, a callback also scored 300 validation pairs at each
 checkpoint; its draws were part of the training random stream, so the runs trained before are reproducible from that tag.)
 

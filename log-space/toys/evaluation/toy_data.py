@@ -1,6 +1,6 @@
 """The data of the evaluation scripts, drawn from seeded generators -- the single place where they are defined, so that
-the log-score scripts (toy_logscore_oracle.py, toy_logscore_scsi.py) and the W1 scripts (toy_W1_oracle.py, toy_W1_scsi.py)
-all score the same pairs or test tasks and fit the same IW-ML baseline.
+every method of the log-score and of the W1 (evaluate.py) is scored on the same pairs or test tasks and the same IW-ML
+baseline.
 
 Test tasks of W1: make_testset, 128 (C, Ce) from Generator(777).
 
@@ -9,11 +9,11 @@ two noisy observations each, from Generator(seed). Two roles: "select" (the traj
 data, the choice of best_k) and "report" (the value at best_k in {toy}_logscore.json, read by the tables). The seed of
 each role is recorded in its results file ("val_curve_val_seed" in the run's _train.json, "val_seed" in
 {toy}_logscore.json) and read back from it, so that every method of a file is scored on the same pairs; a new file
-takes the scripts' --select_seed / --report_seed (default 2000 / 2001: independent sets, the reported value carries
+takes evaluate.py's --select_seed / --report_seed (default 2000 / 2001: independent sets, the reported value carries
 no selection bias). The versioned M=inf files use 1000 for both roles (one set; best_k is the last checkpoint).
 
 IW-ML fit ensemble:
-  W1 (toy_W1_oracle.py)         : Generator(1000 + the run's seed, run_seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
+  W1                            : Generator(1000 + the run's seed, run_seed), M noisy Ce (finite: exactly toy_train.py's training ensemble),
                                   or m_inf=5000 for M=inf; fit cached in {toy}_iwfit_ref.pt
   log-score, finite             : the same (same cache)
   log-score, M=inf              : the m_inf Ce that follow the report pairs in Generator(report seed), fitted afresh
@@ -24,11 +24,10 @@ import torch
 from backend.linalg import wishart_channel
 from backend.baselines import IWPrior
 import paths
+from .protocol import M_INF, SEEDS
 
-M_INF = 5000                                       # IW-ML fit ensemble size for M=inf (toy_train's E-step batch)
 
-
-def make_testset(toy, n=128, seed=777):
+def make_testset(toy, n=128, seed=SEEDS["test_tasks"]):
     """(C, Ce) of the n test tasks of the W1 evaluation"""
     g = torch.Generator().manual_seed(seed)
     C = toy.sample_prior(n, g)

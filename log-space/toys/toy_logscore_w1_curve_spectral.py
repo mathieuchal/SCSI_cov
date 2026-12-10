@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import toy_logscore_w1_curve as base
 from backend.plotstyle import AQUA
 import paths
+from evaluation.logscore import paired
 
 GREEN = AQUA
 TAG = paths.SPECTRAL_TAG
@@ -55,7 +56,7 @@ def table():
         for lab, key in (("SC-SI spectral", f"scsi_{TAG}"), ("SC-SI", "scsi"), ("IW-ML", "iw_ml"), ("oracle floor", "oracle")):
             ls = L.get(key) if key != "oracle" else None
             k = f"k={ls['k']}" if ls and "k" in ls else ""
-            gap = "{:+.3f} +- {:.3f}".format(*base.paired(ls, orc)) if ls else ""
+            gap = "{:+.3f} +- {:.3f}".format(*paired(ls, orc)) if ls else ""
             rows.append(f"  {lab:15s} {k:7s} log-score gap {gap:18s}  W1 {W['mean'][key]['value']:.3f} | {W['median'][key]['value']:.3f}")
     open(TABLE, "w").write("\n".join(rows) + "\n")
     print("\n".join(rows)); print("saved", TABLE)

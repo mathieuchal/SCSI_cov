@@ -2,14 +2,14 @@
 (the production run at its best_k) and IW-ML.
 
 Inputs (no computation, only reads):
-  results/toys_M=-1/{toy}_logscore.json   (toy_logscore_oracle.py, toy_logscore_scsi.py): per-pair log-scores of the oracle, IW-ML and SC-SI at
+  results/toys_M=-1/{toy}_logscore.json   (evaluate.py logscore): per-pair log-scores of the oracle, IW-ML and SC-SI at
                                      best_k (J=2e6, 10 validation pairs)
-  results/toys_M=-1/{toy}_W1.json         (toy_W1_oracle.py, toy_W1_scsi.py): W1 / oracle sd per statistic, mean or median over the 128 test tasks
+  results/toys_M=-1/{toy}_W1.json         (evaluate.py w1): W1 / oracle sd per statistic, mean or median over the 128 test tasks
 
 Columns: log-score gap = oracle - method (nats per task, paired over the validation pairs; lower is better, negative =
 above the oracle), then the six W1 statistics and their average ("avg"; corr01 is "--" for the diagonal toy, whose
 reference has zero sd there). The oracle is the closed form for the IW toys ("oracle_exact"), the Monte-Carlo
-oracle at the same J otherwise. For the IW toys the IW-ML gap is the closed-form expected gap IW_EXACT_EXPECTED (the
+oracle at the same J otherwise. For the IW toys the IW-ML gap is the closed-form expected gap evaluation.logscore.IW_EXACT_EXPECTED (the
 10-pair estimate is noise there), as in the figure toy_logscore_w1_curve.py. Bold: the better of SC-SI / IW-ML in each
 column, at the printed precision.
 
@@ -18,7 +18,7 @@ column, at the printed precision.
     python toy_paper_table.py --no_hetero     (leave out the heteroskedastic toy)
 """
 import argparse, json, math, os
-from toy_logscore_w1_curve import IW_EXACT_EXPECTED, paired
+from evaluation.logscore import IW_EXACT_EXPECTED, paired
 import paths
 
 R = paths.res_dir("inf")
