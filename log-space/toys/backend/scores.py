@@ -31,7 +31,10 @@ def posterior_predictive_logscore(Cval, N, Cs, chunk=None, with_ess=False):
     if chunk is None:
         s = wishart_logscore(Cval, N, Cs)
     else:
-        s = torch.cat([wishart_logscore(Cval, N, Cs[:, j:j + chunk].to(Cval.device, DT)) for j in range(0, J, chunk)], 1)
+        s=[]
+        for j in range(0, J, chunk):
+            s.append(wishart_logscore(Cval, N, Cs[:, j:j+chunk].to(Cval.device, DT)))
+        s=torch.cat(s, dim=1)
     lse = torch.logsumexp(s, dim=1)
     if with_ess:
         return lse - math.log(J), torch.exp(2 * lse - torch.logsumexp(2 * s, dim=1))
@@ -76,7 +79,7 @@ def directional_pit(Cval, N, C_draws, dirs, gen=None):
     Returns pit (M,K), predictive samples of v^T Ce v as (M,K,J)."""
     #Get shape of draws
     M, J, d, _ = C_draws.shape
-    #Corrupt matrix
+    #Corrupt C_draw posterior observation matrix
     Ce_pred = wishart_channel(C_draws.reshape(M * J, d, d), N, gen).reshape(M, J, d, d)
     #Batchify first axis
     if dirs.dim() == 2:

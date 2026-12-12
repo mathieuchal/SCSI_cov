@@ -107,10 +107,9 @@ def w1_iwml(iw, Ce, J, ref_stats):
 def w1_scsi(toy, path, Ce, J, ref_stats, threads=4, chunk=131072, n_steps=None):
     """SC-SI checkpoint at path; n_steps = SDE steps (None: the model's default, Delta t = 1/64)"""
     m, _ = load_scsi(toy, path, threads)
+    #Allow TensorFloat-32 format for matrix multiplication
     torch.backends.cuda.matmul.allow_tf32 = True           # sampling only (~4x faster, W1 unchanged to 4 decimals)
     Cs = m.sample_posterior(Ce, J, gen=torch.Generator(device=m.device).manual_seed(SEEDS["w1_draws"]), chunk=chunk, n_steps=n_steps)
     torch.backends.cuda.matmul.allow_tf32 = False
-    del m
     s = w1_summary(stats_np(Cs, Ce), ref_stats)
-    del Cs
     return s

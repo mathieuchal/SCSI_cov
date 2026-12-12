@@ -45,8 +45,11 @@ def mc_logscore(Ce_val, N, Cs, device, chunk=50000):
 def iw_exact_logscore(Ce_val, Ce_cal, N, nu0, Psi0):
     """Closed-form log p(Ce_val | Ce_cal) under an IW(nu0, Psi0) prior, on wishart_logscore's scale (i.e. dropping
     the same C-independent terms (N-d-1)/2 log|S| - Nd/2 log 2 - log Gamma_d(N/2), S = N Ce_val)."""
+    #Data dimension
     d = Ce_val.shape[-1]
+    #Validation and Calibration pairs
     Ce_val, Ce_cal = Ce_val.to(DT), Ce_cal.to(DT)
+    #Posterior parameters
     nu, Psi = nu0 + N, Psi0.to(Ce_cal.device, DT) + N * Ce_cal
     ld_S = torch.linalg.slogdet(N * Ce_val)[1]
     return (iw_marginal_logpdf(Ce_val, N, nu, Psi) - (N - d - 1) / 2 * ld_S + N * d / 2 * math.log(2.0)
@@ -54,7 +57,7 @@ def iw_exact_logscore(Ce_val, Ce_cal, N, nu0, Psi0):
 
 
 def summary(x):
-    x = x.double()
+    """mean, standard error and per-pair values of the per-pair log-scores x (a float64 tensor, as Python floats)"""
     return {"mean": float(x.mean()), "se": float(x.std() / math.sqrt(len(x))), "per_task": [float(v) for v in x]}
 
 
@@ -71,7 +74,8 @@ def _per_pair(Ce_cal, Ce_val, N, draw, device):
 def log_score_oracle(toy, Ce_cal, Ce_val, J, device, hmc_chains=2000, warmup=1500):
     """{"oracle": ...[, "oracle_exact": ...]}: the true posterior by direct draws (IW conjugate, AR(1) grid) or HMC
     (hmc_chains short chains per pair), plus the closed-form predictive for the IW toys."""
-    gg = torch.Generator().manual_seed(SEEDS["oracle"]); t0 = time.time()
+    gg = torch.Generator().manual_seed(SEEDS["oracle"])
+    t0 = time.time()
     if toy.exact:
         ls, ess = _per_pair(Ce_cal, Ce_val, toy.N, lambda i: toy.ref_posterior(Ce_cal[i:i + 1], J, gg), device)
         diag = {"sampler": "direct"}
@@ -81,7 +85,7 @@ def log_score_oracle(toy, Ce_cal, Ce_val, J, device, hmc_chains=2000, warmup=150
         if Cs.shape[1] > J:                                                    # all draws used otherwise: no shuffle copy
             Cs = Cs[:, torch.randperm(Cs.shape[1], generator=gg).to(Cs.device)][:, :J]
         diag.update(sampler="hmc", warmup=warmup)
-        ls, ess = mc_logscore(Ce_val, toy.N, Cs, device); del Cs
+        ls, ess = mc_logscore(Ce_val, toy.N, Cs, device)
     out = {"oracle": _entry(ls, ess, t0) | {"diag": diag}}
     if isinstance(toy, IWToy):
         out["oracle_exact"] = summary(iw_exact_logscore(Ce_val, Ce_cal, toy.N, toy.nu0, toy.Psi0))

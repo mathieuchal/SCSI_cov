@@ -30,7 +30,7 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 
 | file | defines |
 |---|---|
-| `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID`; the spectral runs (`SPECTRAL`) |
+| `paths.py` | the production runs: data regimes (`inf`, `M5000`), their folders, the architecture (`tag`) of each toy (`ARCH`), the evaluation grid `GRID` |
 | `backend/toys.py` | the toy priors (`TOYS`) and their oracle samplers (direct or HMC) |
 | `backend/scsi.py`, `charts.py`, `sampler.py`, `model.py`, `linalg.py` | SC-SI: the EM loop (`SCSI`, `SCSIConfig`); the coordinates (`Sym` log, `Chol` Cholesky, `Spec` spectral); the sampler (`Sampler`: Föllmer SDE or ODE); the drift networks (`DriftNet`); the Wishart channel and linear algebra |
 | `toy_train.py`, `train_inf.sh`, `train_M5000.sh`, `train_spectral.sh` | training (SC-SI, self-consistent EM) |
@@ -87,25 +87,22 @@ The versioned runs were trained up to the git tag `pre-callback-removal`, when `
 ## 2. Log-score: `evaluate.py logscore`
 
 ```bash
-python evaluate.py logscore > ../logs/logscore.log 2>&1   # references, SC-SI trajectory, best_k, value at best_k
+python evaluate.py logscore > ../logs/logscore.log 2>&1   # selection (trajectory, best_k), then report (references, SC-SI at best_k)
 ```
 
-For the M=5000 runs, see below. For each toy, `evaluate.py` computes what the results files do not hold yet, in this order: the references (oracle and IW-ML), the SC-SI trajectory, `best_k`, and SC-SI at `best_k`. Rerunning a finished evaluation recomputes and changes nothing.
+For the M=5000 runs, see below. For each toy, `evaluate.py` computes what the results files do not hold yet, in two steps: the **selection** (`logscore_select`: the SC-SI trajectory on the selection pairs, then `best_k`) and the **report** (`logscore_report`: the references, oracle and IW-ML, and SC-SI at `best_k` on the report pairs). Rerunning a finished evaluation recomputes and changes nothing.
 
 The predictive log-score of a method is `log (1/J) Σ_j p(Ce_val | C_j)`, with `C_j` drawn from its posterior given `Ce_cal`, averaged over 10 validation pairs (`Ce_cal`, `Ce_val`) that share a latent C. Every method is scored on the same pairs with the same J = 2·10⁶ draws, so the gap to the oracle is paired pair by pair. The pairs are defined in `toy_data.py`:
 - each pair set is drawn from `Generator(seed)`, and its seed is recorded in the results file and read back from it, so that every method written to a file is scored on the same pairs (a new file takes `--select_seed` / `--report_seed`, default 2000 / 2001);
 - M=inf: the versioned files use seed 1000 for both roles, one set (`best_k` is the last checkpoint: no selection);
 - finite data: independent pairs, seed 2000 to select `best_k` and 2001 to report it, so the reported value carries no selection bias.
 
-The references are the oracle (Monte Carlo, by direct draws or HMC, plus the closed form `oracle_exact` for the IW toys) and IW-ML (an inverse-Wishart prior fitted by maximum likelihood). Then `evaluate.py logscore`:
-1. scores SC-SI on the checkpoints of `--ks`: `grid` (the default for M=inf, the checkpoints of `paths.GRID`), `all` (the default for finite data), `best`, or a list;
-2. sets `best_k`: the run's own with M=inf, the argmax of this trajectory with finite data;
-3. scores the run at `best_k` on the report pairs. With M=inf the two sets of pairs are the same, and `best_k` is scored once.
+The selection scores SC-SI on the checkpoints of `--ks` (`grid`: the default for M=inf, the checkpoints of `paths.GRID`; `all`: the default for finite data; `best`: none; or a list), with `--J_select` draws (default `--J`), then sets `best_k`: the run's own with M=inf, the argmax of this trajectory with finite data. The report scores, on the report pairs with `--J` draws, the references, the oracle (Monte Carlo, by direct draws or HMC, plus the closed form `oracle_exact` for the IW toys) and IW-ML (an inverse-Wishart prior fitted by maximum likelihood), and SC-SI at `best_k`.
 
 | file | content |
 |---|---|
 | `{toy}_logscore.json` | `toy`, `n_val`, `J`, `N`, `d`, `val_seed` (seed of the pairs), `oracle` (and `oracle_exact`), `iw_ml`, `scsi` = {`tag`, `k`=best_k, `mean`, `se`, `per_task`, `ess`, `sec`} |
-| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed`; when the selection pairs differ from the report pairs (finite data) also `val_ref` (oracle and IW-ML on the selection pairs) |
+| `{STEM}_train.json` | adds `val_curve` = {k: SC-SI log-score}, `val_curve_per_task`, `val_curve_J`, `val_curve_n_val`, `val_curve_val_seed` |
 
 A point of the trajectory costs about one GPU minute.
 
@@ -150,7 +147,7 @@ Nothing is recomputed in step 4: steps 1–3 produce every number.
 
 ## The spectral runs (M=inf)
 
-For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `charts.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`charts.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`paths.SPECTRAL_ARGS`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
+For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `charts.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`charts.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`train_spectral.sh`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
 
 ```bash
 bash train_spectral.sh      # training, log-score (trajectory at J=2e5, best_k at J=2e6) and W1, about 3 h on one GPU
@@ -166,11 +163,10 @@ They go through steps 1 to 4 with `--data M5000`. Two points differ from M=inf:
 - `best_k` is chosen by `evaluate.py logscore` (step 2), as the argmax of the log-score trajectory, so step 2 must run before `evaluate.py w1` (step 3);
 - by default, both trajectories cover every checkpoint (`--ks all`), not the grid.
 
-The log-score trajectory of the versioned M=5000 runs (and its references on the selection pairs) was computed at a reduced budget, J=2·10⁵; the value at `best_k` (and its references on the report pairs) at J=2·10⁶:
+The log-score trajectory of the versioned M=5000 runs was computed at a reduced budget, J=2·10⁵; the report (references and SC-SI at `best_k`) at J=2·10⁶:
 
 ```bash
-python evaluate.py logscore --data M5000 --J 200000 --no_report   # trajectory and best_k
-python evaluate.py logscore --data M5000 --ks best                # value at best_k
+python evaluate.py logscore --data M5000 --J_select 200000
 python evaluate.py w1 --data M5000
 ```
 

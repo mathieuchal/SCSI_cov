@@ -15,14 +15,6 @@ ARCH = {"iw_ri": "mlp_w512_d4", "iw_nonri": "mlp_w512_d4", "factor": "mlp_w512_d
 RES = {"inf": "results/toys_M=-1", "M5000": "results/toys_M=5000"}
 FIGS = {"inf": "figs", "M5000": "figs_M=5000"}
 REGIMES = tuple(RES)
-# spectral-chart runs (charts.Spec, rotationally invariant priors), M=inf only, with the hyperparameters of the former
-# spectra-space runs: {base: n_outer}, one training stage (cosine outer lr over k=1..n_outer, no resume).
-# Their best_k is the last checkpoint (as every M=inf run); log-score trajectory over every checkpoint at J=2e5, best_k
-# at J=2e6.
-SPECTRAL_TAG = "spectral_follmer"
-SPECTRAL = {"iw_ri": 120, "iso_diag": 240}
-SPECTRAL_ARGS = ("--encoding spectral --sampler sde --sigma 1.0 --n_steps 50 --head standardized --init raw "
-                 "--hidden 256 --depth 4")
 # evaluation grid of the M=inf production runs (log-score and W1 trajectories, --ks grid; the finite-data runs are
 # evaluated on every checkpoint)
 GRID = [2, 4, 6, 8, 10, 12, 16, 20, 24, 60, *range(100, 1000, 40), 1000, *range(1100, 2001, 100)]
@@ -39,28 +31,25 @@ def regime(name):
         raise ValueError(f"{name}: unknown data regime (expected a toy name ending in one of _d8_{'/_d8_'.join(RES)})")
     return r
 
-
 def base(name):
     return name.rsplit("_d8_", 1)[0]
 
 
 def res_dir(name_or_regime="inf"):
+    """Returns the directory where result files are stored."""
     return RES[regime(name_or_regime)]
 
-
 def figs_dir(name_or_regime="inf"):
+    """Returns the directory where figures are stored"""
     return FIGS[regime(name_or_regime)]
-
 
 def tag(name):
     """production run tag of a toy, e.g. tag('iso_diag_d8_M5000') = 'mlp_w1024_d4'."""
     return ARCH[base(name)]
 
-
 def tags(regime_="inf"):
     """{toy name: tag} of the seven production runs of a regime."""
     return {toy_name(b, regime_): ARCH[b] for b in BASES}
-
 
 def add_data_arg(ap):
     ap.add_argument("--data", default="inf", choices=REGIMES,

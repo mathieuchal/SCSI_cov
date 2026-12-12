@@ -3,9 +3,9 @@
   {toy}_logscore.json   log-score at best_k on the report pairs: J, n_val, val_seed, oracle[, oracle_exact], iw_ml,
                         scsi (and scsi_{tag} for another run of the toy)
   {toy}_W1.json         W1 at best_k: n_test, n_ref, J, then mean / median: oracle (the sampling floor), iw_ml, scsi
-  {run}_train.json      the run (toy_train.py: best_k, seed, ...) and its trajectories: val_curve (log-score on the
-                        selection pairs; val_curve_J, _n_val, _val_seed; val_ref, the references when the selection
-                        pairs differ from the report pairs) and w1_curve_mean / _median (w1_curve_n_test, _n_ref, _J)
+  {run}_train.json      the run (toy_train.py: best_k, seed, ...) and its trajectories: val_curve and
+                        val_curve_per_task (log-score on the selection pairs; val_curve_J, _n_val, _val_seed) and
+                        w1_curve_mean / _median (w1_curve_n_test, _n_ref, _J)
 
 A file records its protocol and refuses entries computed with another one (check), so that everything it holds is
 comparable; the seed of its validation pairs is read from it (pair_seed), so that every method is scored on them.
@@ -25,6 +25,14 @@ class Results:
     def pair_seed(self, prefix, default):
         """seed of the validation pairs this file records (prefix + "val_seed"), else default (a new protocol)"""
         return self.data.get(prefix + "val_seed", default)
+
+    def get_val_curve(self):
+        """the log-score trajectory {k: mean}, with integer checkpoints (JSON keys are strings)"""
+        return {int(k): v for k, v in self.data.get("val_curve", {}).items()}
+
+    def get_val_curve_per_task(self):
+        """the log-score trajectory {k: per-pair values}, with integer checkpoints"""
+        return {int(k): v for k, v in self.data.get("val_curve_per_task", {}).items()}
 
     def check(self, prefix, **protocol):
         """the protocol values under prefix + name: if the file already holds some, they must be equal; then set"""

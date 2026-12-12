@@ -1,11 +1,11 @@
 """Same figure as toy_logscore_w1_curve.py (median-W1 version, heteroskedastic toy left out), with the spectral-chart
-SC-SI runs (paths.SPECTRAL: charts.Spec, trained by train_spectral.sh) overlaid in green in the IW-RI and iso-diagonal
+SC-SI runs (charts.Spec, tag spectral_follmer, trained by train_spectral.sh) overlaid in green in the IW-RI and iso-diagonal
 columns: log-score gap to the oracle (top) and W1 (bottom), along training. Also writes a summary table at best_k
 (the last checkpoint) of the spectral and production runs, the oracle and IW-ML.
 
-Inputs (results/toys_M=-1/): the spectral run's {toy}_{paths.SPECTRAL_TAG}_train.json, "val_curve" (log-score
+Inputs (results/toys_M=-1/): the spectral run's {toy}_spectral_follmer_train.json, "val_curve" (log-score
 trajectory on the production runs' validation pairs, at J=2e5: the blue curves are at J=2e6) and "w1_curve_median";
-{toy}_logscore.json and {toy}_W1.json, entries "scsi_{paths.SPECTRAL_TAG}" (best_k, log-score at J=2e6), "scsi",
+{toy}_logscore.json and {toy}_W1.json, entries "scsi_spectral_follmer" (best_k, log-score at J=2e6), "scsi",
 "oracle"/"oracle_exact" and "iw_ml". Gap = mean log-score - mean oracle (same pairs: the mean of the paired gaps).
 
     python toy_logscore_w1_curve_spectral.py     -> figs/logscore_w1_vs_k_d8_spectral.png, figs/toy_spectral_table.txt
@@ -19,8 +19,8 @@ import paths
 from evaluation.logscore import paired
 
 GREEN = AQUA
-TAG = paths.SPECTRAL_TAG
-SPECTRAL_TOYS = [paths.toy_name(b) for b in paths.SPECTRAL]
+TAG = "spectral_follmer"                                     # the spectral runs (train_spectral.sh)
+SPECTRAL_TOYS = ["iw_ri_d8_inf", "iso_diag_d8_inf"]
 TOYS = [t for t in base.TOYS if t[0] != "hetero_d8_inf"]
 OUT = f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8_spectral.png"
 TABLE = f"{paths.figs_dir('inf')}/toy_spectral_table.txt"

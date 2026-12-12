@@ -8,26 +8,43 @@ from backend.model import NORM_KEYS
 
 
 def checkpoints(R, stem, ks):
-    """checkpoints {R}/{stem}_k{k}.pt on disk among ks: 'grid' (paths.GRID), 'all', 'best' (none: only best_k, which the
+    """Retrieve all checkpoints in folder R. checkpoints {R}/{stem}_k{k}.pt on disk among ks: 'grid' (paths.GRID), 'all', 'best' (none: only best_k, which the
     callers add), or a comma list"""
-    on_disk = {int(m.group(1)) for f in os.listdir(R) if (m := re.fullmatch(rf"{re.escape(stem)}_k(\d+)\.pt", f))}
     if ks == "best":
         return []
-    wanted = set(paths.GRID) if ks == "grid" else on_disk if ks == "all" else {int(k) for k in ks.split(",")}
+    on_disk=set()
+    for f in os.listdir(R):
+        #Browse through files in directory
+        m= re.fullmatch(rf"{re.escape(stem)}_k(\d+)\.pt", f)
+        if m:
+            on_disk.add(int(m.group(1)))
+    if ks=="grid":
+        wanted=set(paths.GRID)
+    elif ks=="all":
+        return sorted(on_disk)
+    else:
+        wanted={int(k) for k in ks.split(",")}
     return sorted(wanted & on_disk)
 
 
-def select_toys(toys, data):
-    """the comma list toys, or (None) the toys of the data regime with a production run on disk"""
+def select_toys(toys, regime):
+    """Select toys """
     if toys:
         return toys.split(",")
-    R = paths.res_dir(data)
-    return [t for t, g in paths.tags(data).items() if os.path.exists(f"{R}/{t}_{g}_train.json")]
+    R = paths.res_dir(regime)
+    toys_selected=[]
+    for t, g in paths.tags(regime).items():
+        if os.path.exists(f"{R}/{t}_{g}_train.json"):
+            toys_selected.append(t)
+    return toys_selected
 
 
 def load_scsi(toy, path, threads=2):
-    """SC-SI model of a checkpoint (EMA drift net; hidden/depth/arch and the coordinate/sampler options from the
-    checkpoint, defaults: log encoding, sde sampler, residual head) -> (model, k)"""
+    """Load a SCSI object from a toy object.
+        Args:
+            toy: Toy object you want to load.
+            path: path to the run checkpoint.
+    """
     z = torch.load(path, map_location="cpu")
     cfg = SCSIConfig.from_flat(N=toy.N, d=toy.d, threads=threads, hidden=z.get("hidden", 256), depth=z.get("depth", 4),
                                arch=z.get("arch", "mlp"), nhead=z.get("nhead", 8), **z.get("scsi", {}))

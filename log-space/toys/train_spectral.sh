@@ -1,11 +1,11 @@
 #!/bin/bash
-# The two spectral-chart runs (scsi.Spec: the conditional law of the eigenvalues, eigenvectors drawn given Ce), M=inf,
+# The two spectral-chart runs (charts.Spec: the conditional law of the eigenvalues, eigenvectors drawn given Ce), M=inf,
 # iw_ri_d8_inf and iso_diag_d8_inf (rotationally invariant priors), with the hyperparameters of the former spectra-space
-# runs (paths.SPECTRAL_ARGS: Follmer SDE with sigma=1 and 50 steps, standardized head, MLP-4 w256, init raw):
+# runs (ARGS: Follmer SDE with sigma=1 and 50 steps, standardized head, MLP-4 w256, init raw, 2 threads):
 #   training     one stage each (cosine outer lr, no resume): iw_ri k=0..120, iso_diag k=0..240
 #   log-score    trajectory over every checkpoint at J=2e5, then best_k (the last checkpoint, as every M=inf run) at J=2e6
 #   W1           trajectory over every checkpoint and best_k
-# Tag paths.SPECTRAL_TAG; outputs in results/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
+# Tag spectral_follmer; outputs in results/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
 # {toy}_logscore.json and {toy}_W1.json, next to the production run's "scsi"), logs in ../logs/. The oracle and IW-ML
 # references are those of the production runs (same pairs and test tasks; evaluate.py computes them if missing). A run
 # already trained is skipped and the evaluations are resumable.
@@ -18,10 +18,10 @@ source ../.venv/bin/activate
 R=results/toys_M=-1; L=../logs
 mkdir -p $R $L
 [ -z "${DRY:-}" ] && exec > >(tee -a $L/train_spectral.log) 2>&1
-TAG=$(python -c "import paths; print(paths.SPECTRAL_TAG)")
-ARGS=$(python -c "import paths; print(paths.SPECTRAL_ARGS)")
+TAG=spectral_follmer
+ARGS="--encoding spectral --sampler sde --sigma 1.0 --n_steps 50 --head standardized --init raw --hidden 256 --depth 4 --threads 2"
 TOYS="iw_ri_d8_inf,iso_diag_d8_inf"
-TH="--threads 2"                                                    # as the spectra-space runs
+declare -A N_OUTER=([iw_ri_d8_inf]=120 [iso_diag_d8_inf]=240)
 
 run () {   # command log
   if [ -n "${DRY:-}" ]; then echo "$1 > $L/$2 2>&1"; return; fi
@@ -31,11 +31,10 @@ run () {   # command log
 
 echo "=== start $(date -u)"
 for T in ${TOYS//,/ }; do
-  S=${T}_${TAG}; K=$(python -c "import paths; print(paths.SPECTRAL[paths.base('$T')])")
+  S=${T}_${TAG}; K=${N_OUTER[$T]}
   if [ -f $R/${S}_k${K}.pt ]; then echo "=== $S (k=0..$K) already trained, skipped"; continue; fi
-  run "python toy_train.py --toy $T --tag $TAG $ARGS $TH --n_outer $K" ${S}_train.log
+  run "python toy_train.py --toy $T --tag $TAG $ARGS --n_outer $K" ${S}_train.log
 done
-run "python evaluate.py logscore --toys $TOYS --tag $TAG --J 200000 --no_report" logscore_${TAG}_trajectory.log
-run "python evaluate.py logscore --toys $TOYS --tag $TAG --ks best" logscore_${TAG}_best.log
-run "python evaluate.py w1 --toys $TOYS --tag $TAG" W1_${TAG}.log
+run "python evaluate.py logscore --toys $TOYS --tag $TAG --ks all --J_select 200000" logscore_${TAG}.log
+run "python evaluate.py w1 --toys $TOYS --tag $TAG --ks all" W1_${TAG}.log
 echo "=== all done $(date -u)"
