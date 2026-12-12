@@ -11,9 +11,11 @@ For each toy (default: the runs of --data on disk), it computes what the results
                                  trajectory, with M=inf the run's own (the last checkpoint)
     report (logscore_report)     on the report pairs, J draws, into {toy}_logscore.json (read by the paper table): the
                                  references, oracle and IW-ML, and SC-SI at best_k
-  W1: the references (the oracle sampling floor and IW-ML; the oracle reference draws are cached in {toy}_ref.pt),
-    then the trajectory of the run on the checkpoints of --ks, then SC-SI at best_k (run `logscore` first with finite
-    data: it sets best_k)
+  W1, two steps on the same test tasks (the oracle reference draws are cached in {toy}_ref.pt):
+    trajectory (w1_trajectory)   SC-SI at the checkpoints of --ks and at best_k, into the run's _train.json (best_k:
+                                 with finite data set by the log-score, so run `logscore` first)
+    report (w1_report)           into {toy}_W1.json: the references, the oracle sampling floor and IW-ML, and SC-SI
+                                 at best_k
 SC-SI at best_k goes to the entry "scsi" (the production run) or "scsi_{tag}" (--tag, another run of the toy).
 Every results file records its protocol and refuses another one; the validation pairs' seed is read from the file
 (evaluation/results.py). Nothing is recomputed: rerunning a finished evaluation changes no file.
@@ -70,9 +72,11 @@ def logscore_select(toy, a, device):
     if ks:
         train_file.check("val_curve_", J=a.J_select, n_val=a.n_val, val_seed=seed)
         vc, pt = train_file.get_val_curve(), train_file.get_val_curve_per_task()
+        
         todo = [k for k in ks if k not in vc]
         print(f"--- {stem}: trajectory, {len(ks)} checkpoints ({len(todo)} to score), selection pairs "
               f"(val_seed {seed}), J={a.J_select}", flush=True)
+        
         if todo:
             #Draw calibration and validation pairs
             Ce_cal, Ce_val = val_pairs(toy, a.n_val, seed, device)
@@ -144,20 +148,46 @@ def w1_reference(toy, a, device="cpu"):
     return Ce, stats_np(ref_C, Ce)
 
 
-def evaluate_w1(toy, a, device):
-    name = toy.name
+def w1_protocol(a):
+    return {"n_test": a.n_test, "n_ref": a.n_ref, "J": a.J}
+
+
+def w1_trajectory(toy, a, device):
+    """Trajectory: the W1 of SC-SI at the checkpoints of --ks and at best_k, on the test tasks, into the run's
+    _train.json ("w1_curve_mean", "w1_curve_median"). best_k is the run's (with finite data, set by the log-score:
+    run `logscore` first). -> best_k"""
+    R, tag, stem, _ = run_of(toy, a)
+    train_file = Results(f"{R}/{stem}_train.json")
+    best_k = train_file.data["best_k"]
+    ks = sorted({*checkpoints(R, stem, a.ks or ("all" if toy.M != -1 else "grid")), best_k})
+    curves = {agg: {int(k): v for k, v in train_file.data.get(f"w1_curve_{agg}", {}).items()} for agg in AGGS}
+    todo = [k for k in ks if not all(k in curves[agg] for agg in AGGS)]
+    print(f"--- {stem}: trajectory, {len(ks)} checkpoints ({len(todo)} to score), best_k = {best_k}", flush=True)
+    if todo:
+        train_file.check("w1_curve_", **w1_protocol(a))
+        Ce, ref_stats = w1_reference(toy, a, device)
+    for k in todo:
+        t0 = time.time()
+        s = w1_scsi(toy, f"{R}/{stem}_k{k}.pt", Ce, a.J, ref_stats, a.threads, a.chunk)
+        for agg in AGGS:
+            curves[agg][k] = s[agg]["value"]
+            train_file.data[f"w1_curve_{agg}"] = {str(x): curves[agg][x] for x in sorted(curves[agg])}
+        train_file.save()
+        print(f"  k={k:5d}  mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}  ({time.time() - t0:.0f}s)",
+              flush=True)
+        gc.collect(); torch.cuda.empty_cache()
+    return best_k
+
+
+def w1_report(toy, best_k, a, device):
+    """Report: the references (the oracle sampling floor and IW-ML, on the CPU) and SC-SI at best_k, on the test tasks,
+    into {toy}_W1.json (read by the paper tables)."""
     R, tag, stem, ekey = run_of(toy, a)
-    print(f"--- {name}", flush=True)
-    if a.ref_only:
-        return w1_reference(toy, a)
-    t_toy = time.time()
-    protocol = {"n_test": a.n_test, "n_ref": a.n_ref, "J": a.J}
-    W = Results(f"{R}/{name}_W1.json", header={"toy": name, **protocol, "N": toy.N, "d": toy.d})
+    protocol = w1_protocol(a)
+    W = Results(f"{R}/{toy.name}_W1.json", header={"toy": toy.name, **protocol, "N": toy.N, "d": toy.d})
     W.check("", **protocol)
     for agg in AGGS:
         W.data.setdefault(agg, {})
-
-    # 1. references: the oracle sampling floor and IW-ML
     todo = [m for m in ("oracle", "iw_ml") if not all(m in W.data[agg] for agg in AGGS)]
     if todo:
         Ce, ref_stats = w1_reference(toy, a)
@@ -167,35 +197,23 @@ def evaluate_w1(toy, a, device):
                 W.data[agg][m] = s[agg]
             W.save()
             print(f"  {m}: mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}", flush=True)
-
-    # 2-4. trajectory of the run, then SC-SI at best_k (set by the log-score with finite data)
-    train_file = Results(f"{R}/{stem}_train.json")
-    best_k = train_file.data["best_k"]
-    if train_file.data.get("w1_curve_J") is not None:
-        train_file.check("w1_curve_", **protocol)
-    curves = {agg: {int(k): v for k, v in train_file.data.get(f"w1_curve_{agg}", {}).items()} for agg in AGGS}
-    need_best = not all(scored_at(W.data[agg].get(ekey, {}), tag, best_k) for agg in AGGS)
-    ks = sorted({*checkpoints(R, stem, a.ks or ("all" if toy.M != -1 else "grid")), best_k})
-    todo = [k for k in ks if not all(k in curves[agg] for agg in AGGS) or (k == best_k and need_best)]
-    print(f"--- {stem}: {len(ks)} checkpoints ({len(todo)} to score), best_k = {best_k}", flush=True)
-    if todo:
+    if not all(scored_at(W.data[agg].get(ekey, {}), tag, best_k) for agg in AGGS):
         Ce, ref_stats = w1_reference(toy, a, device)
-    for k in todo:
-        t0 = time.time()
-        s = w1_scsi(toy, f"{R}/{stem}_k{k}.pt", Ce, a.J, ref_stats, a.threads, a.chunk)
+        s = w1_scsi(toy, f"{R}/{stem}_k{best_k}.pt", Ce, a.J, ref_stats, a.threads, a.chunk)
         for agg in AGGS:
-            curves[agg][k] = s[agg]["value"]
-            train_file.data[f"w1_curve_{agg}"] = {str(x): curves[agg][x] for x in sorted(curves[agg])}
-        train_file.data.update({f"w1_curve_{x}": v for x, v in protocol.items()})
-        train_file.save()
-        if k == best_k:
-            for agg in AGGS:
-                W.data[agg][ekey] = {"tag": tag, "k": k, **s[agg]}
-            W.save()
-        print(f"  k={k:5d}  mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}  ({time.time() - t0:.0f}s)"
-              + ("  -> _W1.json" if k == best_k else ""), flush=True)
-        gc.collect(); torch.cuda.empty_cache()
-    print(f"  done {stem} in {time.time() - t_toy:.0f}s", flush=True)
+            W.data[agg][ekey] = {"tag": tag, "k": best_k, **s[agg]}
+        W.save()
+        print(f"  scsi k={best_k}  mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}", flush=True)
+
+
+def evaluate_w1(toy, a, device):
+    print(f"--- {toy.name}", flush=True)
+    if a.ref_only:
+        return w1_reference(toy, a)
+    t0 = time.time()
+    best_k = w1_trajectory(toy, a, device)
+    w1_report(toy, best_k, a, device)
+    print(f"  done {toy.name} in {time.time() - t0:.0f}s", flush=True)
 
 
 # ----------------------------------------------------------------------------------------------------------------- #

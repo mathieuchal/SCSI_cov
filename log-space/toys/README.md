@@ -109,12 +109,12 @@ A point of the trajectory costs about one GPU minute.
 ## 3. W1: `evaluate.py w1`
 
 ```bash
-python evaluate.py w1 > ../logs/W1.log 2>&1   # oracle floor and IW-ML (builds {toy}_ref.pt if missing), SC-SI trajectory and best_k
+python evaluate.py w1 > ../logs/W1.log 2>&1   # trajectory, then report (oracle floor, IW-ML, SC-SI at best_k); builds {toy}_ref.pt if missing
 ```
 
 W1 is computed on 128 test tasks (`toy_data.make_testset`, `Generator(777)`), against the oracle reference posterior (direct draws or HMC, 2048 draws per task, cached in `{toy}_ref.pt`). For each task and each of six statistics of C (`logdet`, `logcond`, `top_share`, `ldv_top`, `ldv_bot`, `corr01`), W1(method, oracle) is divided by the reference sd. The per-task values are aggregated by the mean or the median over the tasks, and the value is the average over the statistics. A task where a statistic is degenerate is left out (`corr01` on the diagonal toy).
 
-The references are the oracle sampling floor (W1 between the two halves of the reference draws) and IW-ML. SC-SI is scored on the checkpoints of `--ks` (same choices as in step 2) and writes the point at `best_k`, with its per-statistic detail, to `{toy}_W1.json`. It reads `best_k` from `_train.json`: with finite data, run step 2 first.
+Two steps, on the same test tasks. The **trajectory** (`w1_trajectory`) scores SC-SI on the checkpoints of `--ks` (same choices as in step 2) and at `best_k`, into `_train.json`; it reads `best_k` from there, so with finite data run step 2 first. The **report** (`w1_report`) writes to `{toy}_W1.json` the references, the oracle sampling floor (W1 between the two halves of the reference draws) and IW-ML, and SC-SI at `best_k` with its per-statistic detail.
 
 | file | content |
 |---|---|
