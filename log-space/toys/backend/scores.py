@@ -1,6 +1,6 @@
 """Scores of a predictive law given posterior draws, from observed data only (no latent C):
   log-scores: wishart_logscore (one C), posterior_predictive_logscore (a posterior mixture, the toys and finance),
-      daily_logscore (finance: Gaussian or Student-t daily returns)
+      posterior_predictive_logscore_mc (the same with extra draws made in batches, EEG), daily_logscore (finance: Gaussian or Student-t daily returns)
   calibration: directional_pit and functional_pit (PIT of a quadratic form or a functional through the Wishart
       channel), worst_case_pit_ks (the worst PIT-KS over a set of functionals), coverage_from_pit
   bootstrap_ci: group-level bootstrap confidence interval
@@ -39,6 +39,18 @@ def posterior_predictive_logscore(Cval, N, Cs, chunk=None, with_ess=False):
     if with_ess:
         return lse - math.log(J), torch.exp(2 * lse - torch.logsumexp(2 * s, dim=1))
     return lse - math.log(J)
+
+
+def posterior_predictive_logscore_mc(Cval, N, Cs, sampler, Ccal, J_total, batch=1024, gen=None):
+    """log (1/J_total) sum_j p(Cval | C_j) where the first draws are Cs (M,J0,d,d) and the J_total - J0 others come from
+    sampler(Ccal, b, gen=gen) in batches of `batch` (accumulated with logsumexp, so the draws are never all in memory).
+    The Monte-Carlo log of a mean is biased downward at small J; this lets the log-score use many more draws than the
+    other statistics, which keep using Cs."""
+    lse = torch.logsumexp(wishart_logscore(Cval, N, Cs), dim=1); done = Cs.shape[1]
+    while done < J_total:
+        b = min(batch, J_total - done)
+        lse = torch.logaddexp(lse, torch.logsumexp(wishart_logscore(Cval, N, sampler(Ccal, b, gen=gen)), dim=1)); done += b
+    return lse - math.log(J_total)
 
 
 def daily_logscore(Rf, Cs, nu=None, chunk=64):

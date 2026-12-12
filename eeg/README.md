@@ -127,10 +127,10 @@ It only reads the JSON files of steps 3–4.
 | file | role |
 |---|---|
 | `run_cv.py` | runs steps 1–5 over the five folds |
-| `scsi.py`, `model.py` | SC-SI (Föllmer SDE sampler, EM training) and drift networks |
-| `covutils.py` | Wishart log-scores, PIT, coverage, shrinkage baselines, IW prior, bootstrap CIs |
-| `plotstyle.py` | matplotlib style |
+| `geometry.py` | affine-invariant distance and tangent-space features (open-vs-closed distance, classifier) |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
 | `eeg_tables.py` | split-half coverage CIs and the paper's LaTeX tables (coverage, log-score gains, classification) (→ `results/`, `figs/eeg_paper_tables.txt`) |
 
 `paper/` and `figs/` are generated and not versioned.
+
+**Shared code.** SC-SI (Föllmer SDE sampler, EM training, drift networks), the baselines (IW prior, OAS, LW, RIE), the scores (Wishart log-scores, PIT, coverage, bootstrap CIs) and the figure style come from the backend shared with `log-space` and `finance`, `../log-space/toys/backend/`. The paper run was trained with EEG's former copy of that code, which differs from the backend in its random streams and its outer learning-rate schedule: it is retrained bit for bit only from the git tag `eeg-pre-backend`. Its checkpoints are evaluated identically (up to floating-point rounding) by the current code.

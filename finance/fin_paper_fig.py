@@ -37,7 +37,6 @@ RUN = "fin_d12_nw63_s0_mlp_w1024_d4_neff03_nfe6_o30_selT"     # MLP-4 w1024, 30 
 RES = os.path.join(HERE, "results")
 OUT = os.path.join(HERE, "figs", "fig_finance.png")
 LIGHT_BLUE = "#79aee8"
-MAGENTA = "#e87ba4"                                             # categorical slot 5 of the reference palette (BBP)
 LEVELS = (0.5, 0.8, 0.95)
 
 

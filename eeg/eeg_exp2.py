@@ -5,12 +5,17 @@ independent-ish Wishart(N) draws around the same local covariance (no between-wi
 posterior predictive law of B given A for directional variances and for nonlinear functionals of C.
 Uses the SC-SI checkpoint / IW baseline / subject split from eeg_exp.py (test subjects were never seen).
 """
-import argparse, json
+import argparse, json, os, sys
 import numpy as np, torch
 
-from scsi import SCSI, SCSIConfig, wishart_channel, DT, safe_eigvalsh
-from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, directional_pit,
-                      coverage_from_pit, airm_distance, bootstrap_ci, rie_shrink, posterior_predictive_logscore_mc)
+# shared code: the SC-SI backend (scsi, model, baselines, scores) is the single copy in log-space/toys/backend
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
+from backend.scsi import SCSI, SCSIConfig
+from backend.linalg import DT, wishart_channel, safe_eigvalsh
+from backend.baselines import IWPrior, oas_shrink, nls_shrink, rie_shrink
+from backend.scores import (wishart_logscore, directional_pit, coverage_from_pit, bootstrap_ci,
+                            posterior_predictive_logscore_mc)
+from geometry import airm_distance
 
 ap = argparse.ArgumentParser()
 ap.add_argument("tag", nargs="?", default="eeg_w4_s0_k1.0_e1.0")
@@ -42,12 +47,17 @@ Ce_train = scm_win[tr].reshape(-1, d, d)
 zck = torch.load(f"results/{TAG}_ckpt/k{KBEST}.pt", map_location="cpu")
 hid, dep = (zck["hidden"], zck["depth"]) if "state" in zck else (256, 4)      # older checkpoints: bare state_dict, default net
 arch = zck.get("arch", "mlp") if "state" in zck else "mlp"                    # checkpoints before --arch existed: plain MLP Drift
-cfg = SCSIConfig(N=N, d=d, kappa=1.0, init="deconv", log_prior_inflate=1.5, threads=a.threads, device=str(dev), hidden=hid, depth=dep, arch=arch)
+cfg = SCSIConfig.from_flat(N=N, d=d, kappa=1.0, init="deconv", log_prior_inflate=1.5, threads=a.threads, device=str(dev),
+                           hidden=hid, depth=dep, arch=arch)
 model = SCSI(cfg)
-p = model.S.p                                                                   # d(d+1)/2, from the model's own Sym
-model.ema_net = model.make_net(torch.zeros(p), torch.ones(p))                   # shell: mu, sd are overwritten just below
-model.ema_net.load_state_dict(zck["state"] if "state" in zck else zck)          # restores the buffers mu, sd of the training normalisation
-model.ema_net.out_scale = float(model.ema_net.sd.mean())                        # plain attribute (not in the state_dict): rebuild it from sd
+state = zck["state"] if "state" in zck else zck
+model.ema_net = model.make_net({"mu": state["mu"], "sd": state["sd"]})         # the training normalisation (and out_scale)
+model.ema_net.load_state_dict(state)
+
+
+def scsi_draws(Ce, n_draws, gen=None):
+    """SC-SI posterior draws (M, n_draws, d, d) on dev (SCSI.sample_posterior returns them on the CPU)"""
+    return model.sample_posterior(Ce, n_draws, gen=gen).to(dev)
 iw = IWPrior(Ce_train, N, iters=800)
 print(f"device={dev}  N={N} d={d}; test subjects={len(te)}; SC-SI checkpoint k={KBEST}")
 
@@ -64,7 +74,7 @@ for s in te:
                 cal.append(scm_il[s, c, e, h]); val.append(scm_il[s, c, e, 1 - h]); meta.append((int(s), c, e, h))
 Cal, Val, meta = torch.stack(cal), torch.stack(val), np.array(meta)
 subj = meta[:, 0]
-D_si = model.sample_posterior(Cal, J, gen=gen)
+D_si = scsi_draws(Cal, J, gen=gen)
 D_iw = iw.sample_posterior(Cal, J, gen=gen)
 plug = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N), "Nonlinear shrinkage (LW)": nls_shrink(Cal, N),
         "RIE (BBP)": rie_shrink(Cal, N)}
@@ -72,7 +82,7 @@ plug = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N), "Nonli
 gen_rie = torch.Generator(device=dev).manual_seed(2424)
 G = lambda name: gen_rie if name == "RIE (BBP)" else gen
 post = {"IW conjugate (ML-fitted)": D_iw, "SC-SI (ours)": D_si}
-samplers = {"IW conjugate (ML-fitted)": iw.sample_posterior, "SC-SI (ours)": model.sample_posterior}
+samplers = {"IW conjugate (ML-fitted)": iw.sample_posterior, "SC-SI (ours)": scsi_draws}
 allm = {**{k: v[:, None].expand(-1, J, -1, -1) for k, v in plug.items()}, **post}
 
 res = {"N": N, "n_cases": int(len(Cal)), "n_test_subjects": int(len(te))}
@@ -86,7 +96,7 @@ sc = {}
 for name, Cs in allm.items():
     sc[name] = (wishart_logscore(Val, N, plug[name]) if name in plug else
                 posterior_predictive_logscore_mc(Val, N, Cs, samplers[name], Cal, J_SCORE, SCORE_BATCH, gen_score)).cpu().numpy()
-    pit, _, _ = directional_pit(None, Val, N, Cs, dirs, gen=G(name))
+    pit, _, _ = directional_pit(Val, N, Cs, dirs, gen=G(name))
     PIT_SAVE[f"dir|{name}"] = pit.cpu().numpy()                                  # (cases, directions), for per-case coverage CIs
     res["dir_cov"][name] = coverage_from_pit(pit)
     p = pit.cpu().numpy()
@@ -143,7 +153,7 @@ def draws_for(A, kind):
     if kind == "Nonlinear shrinkage (LW)": return nls_shrink(A, N)[:, None].expand(-1, J, -1, -1)
     if kind == "RIE (BBP)": return rie_shrink(A, N)[:, None].expand(-1, J, -1, -1)
     if kind == "IW conjugate (ML-fitted)": return iw.sample_posterior(A, J, gen=gen)
-    return model.sample_posterior(A, J, gen=gen)
+    return scsi_draws(A, J, gen=gen)
 print("\nopen-vs-closed Riemannian distance: posterior predictive of the held-out half")
 for name in allm:
     Co, Cc = draws_for(Ao, name), draws_for(Ac, name)

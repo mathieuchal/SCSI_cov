@@ -4,14 +4,16 @@ subjects, in the same JSON layout paper_figs.fig_eeg reads for panels (a) and (b
   * coverages: every subject contributes the same number of cases in every fold, so the pooled coverage is the
     subject-count-weighted mean of the per-fold coverages (identical to recomputing it on the pooled cases);
   * log-score gains vs sample covariance: per-case scores pooled over folds, 95% CI by bootstrap over subjects
-    (covutils.bootstrap_ci), exactly as eeg_exp.py / eeg_exp2.py do within one split.
+    (backend.scores.bootstrap_ci), exactly as eeg_exp.py / eeg_exp2.py do within one split.
 
 Usage: python eeg_cv_pool_calib.py [--results_prefix RP] [--splithalf_prefix SP] [--folds K]
 Writes results/{RP}_cv{K}_nextwindow.json and results/{RP}_cv{K}_splithalf.json.
 """
 import argparse, json
 import numpy as np
-from covutils import bootstrap_ci
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
+from backend.scores import bootstrap_ci
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--results_prefix", default="eeg_w4_s0_k1.0_e0.65_rvlogscore",

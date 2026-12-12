@@ -12,7 +12,8 @@ Usage: python paper_figs.py [fig_eeg]
 import json, os, sys
 import numpy as np
 import matplotlib.pyplot as plt
-from plotstyle import *
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
+from backend.plotstyle import *
 
 setup()
 plt.rcParams.update({"font.size": 7, "axes.titlesize": 7.4, "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,

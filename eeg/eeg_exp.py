@@ -7,15 +7,18 @@ Protocol (App. I.7 of the paper, "validation through future noisy observations")
     window of the same run through the predictive law  P(Ce_val | Ce_cal) = int K_N(. | C) Q(dC | Ce_cal).
   * subject-disjoint train / validation / test split; checkpoint (outer iteration) chosen on validation.
 """
-import argparse, json, os, time
+import argparse, json, os, sys, time
 import numpy as np
 import torch
 
-from scsi import SCSI, SCSIConfig, wishart_channel, DT
-from covutils import (IWPrior, oas_shrink, nls_shrink, wishart_logscore, posterior_predictive_logscore, directional_pit,
-                      posterior_predictive_logscore_mc,
-                      coverage_from_pit, airm_distance, tangent_features, inv_sqrt, bootstrap_ci, worst_case_pit_ks,
-                      rie_shrink)
+# shared code: the SC-SI backend (scsi, model, baselines, scores) is the single copy in log-space/toys/backend
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "log-space", "toys"))
+from backend.scsi import SCSI, SCSIConfig
+from backend.linalg import DT, wishart_channel
+from backend.baselines import IWPrior, oas_shrink, nls_shrink, rie_shrink
+from backend.scores import (wishart_logscore, posterior_predictive_logscore, posterior_predictive_logscore_mc,
+                            directional_pit, coverage_from_pit, bootstrap_ci, worst_case_pit_ks)
+from geometry import airm_distance, tangent_features, inv_sqrt
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--win", type=int, default=4)
@@ -33,7 +36,7 @@ ap.add_argument("--tag", default="")
 ap.add_argument("--retrain", action="store_true")
 ap.add_argument("--hidden", type=int, default=256)
 ap.add_argument("--depth", type=int, default=4)
-ap.add_argument("--arch", default="mlp", choices=["mlp", "resnet", "transformer", "structured"], help="drift network (model.make_drift)")
+ap.add_argument("--arch", default="mlp", choices=["mlp", "resnet", "transformer", "structured"], help="drift network (backend.model.make_drift)")
 ap.add_argument("--cv_folds", type=int, default=0, help="if > 0: subject-disjoint K-fold CV over ALL subjects; this run tests on fold --cv_fold")
 ap.add_argument("--cv_fold", type=int, default=0)
 ap.add_argument("--select", default="logscore", choices=["logscore", "worstks"], help="rule used to pick the checkpoint when --force_k is not given")
@@ -90,19 +93,27 @@ def _save_ckpt(net, path):
     torch.save({"state": {k: v.cpu() for k, v in net.state_dict().items()}, "hidden": args.hidden, "depth": args.depth, "arch": args.arch}, path)
 
 
-def _load_ckpt(net, path):
+def _load_ckpt(path):
+    """the EMA drift network of a checkpoint (its normalisation mu, sd, hence out_scale, comes with it)"""
     z_ = torch.load(path, map_location="cpu")
-    net.load_state_dict(z_["state"] if "state" in z_ else z_)          # older checkpoints are a bare state_dict; restores mu, sd
-    net.out_scale = float(net.sd.mean())                                # plain attribute (not in the state_dict): rebuild it from sd
+    state = z_["state"] if "state" in z_ else z_                       # older checkpoints are a bare state_dict
+    net = model.make_net({"mu": state["mu"], "sd": state["sd"]})
+    net.load_state_dict(state)
     return net
+
+
+def scsi_draws(Ce, n_draws, gen=None):
+    """SC-SI posterior draws (M, n_draws, d, d) on dev (SCSI.sample_posterior returns them on the CPU)"""
+    return model.sample_posterior(Ce, n_draws, gen=gen).to(dev)
 
 
 # ------------------------------------------------------------------------------------------------ #
 # fit SC-SI (checkpoints on the outer iterations) and the IW baseline
 # ------------------------------------------------------------------------------------------------ #
-cfg = SCSIConfig(N=N, d=d, kappa=args.kappa, n_outer=args.n_outer, steps_first=args.steps_first,
-                 steps_outer=args.steps_outer, seed=args.seed, init="deconv", log_prior_inflate=1.5,
-                 threads=args.threads, n_recon=8, device=str(dev), hidden=args.hidden, depth=args.depth, arch=args.arch)
+cfg = SCSIConfig.from_flat(N=N, d=d, kappa=args.kappa, n_outer=args.n_outer, steps_first=args.steps_first,
+                           steps_outer=args.steps_outer, seed=args.seed, init="deconv", log_prior_inflate=1.5,
+                           threads=args.threads, n_recon=8, device=str(dev), hidden=args.hidden, depth=args.depth,
+                           arch=args.arch)
 model = SCSI(cfg)
 ck_dir = f"results/{TAG}_ckpt"
 os.makedirs(ck_dir, exist_ok=True)
@@ -115,9 +126,9 @@ val_curve, val_wc = {}, {}
 def cb(m, k):
     if k in CK:
         _save_ckpt(m.ema_net, f"{ck_dir}/k{k}.pt")
-        Cs = m.sample_posterior(Cal_va, 64)
+        Cs = m.sample_posterior(Cal_va, 64).to(dev)
         val_curve[k] = float(posterior_predictive_logscore(Val_va, N, Cs).mean())
-        wc, ks = worst_case_pit_ks(Val_va, N, Cs, Cal_va, gen=m.gen)
+        wc, ks = worst_case_pit_ks(Val_va, N, Cs, Cal_va, gen=m.dgen)
         val_wc[k] = wc
         print(f"   [val] outer {k}: predictive log-score = {val_curve[k]:.4f}  worst_ks = {wc:.3f}  ("
               + ", ".join(f"{n}={v:.3f}" for n, v in ks.items()) + ")", flush=True)
@@ -128,8 +139,6 @@ if have and not args.retrain:
     val_curve = {int(k): v for k, v in json.load(open(f"results/{TAG}_val.json")).items()}
     if os.path.exists(f"results/{TAG}_valwc.json"):
         val_wc = {int(k): v for k, v in json.load(open(f"results/{TAG}_valwc.json")).items()}
-    # network shell: mu, sd and out_scale are set from the checkpoint by _load_ckpt
-    model.ema_net = model.make_net(torch.zeros(model.S.p), torch.ones(model.S.p))
     print("loaded cached checkpoints")
 else:
     t0 = time.time()
@@ -145,7 +154,7 @@ print("validation curve:", {k: round(v, 3) for k, v in val_curve.items()})
 print("worst-case PIT-KS curve:", {k: round(v, 3) for k, v in val_wc.items()})
 print(f"log-score would pick k={kbest_ls}; worst-case PIT-KS would pick k={kbest_wc}; "
       + (f"--force_k: evaluating k={kbest}" if args.force_k is not None else f"evaluating k={kbest} ({args.select})"), flush=True)
-_load_ckpt(model.ema_net, f"{ck_dir}/k{kbest}.pt")
+model.ema_net = _load_ckpt(f"{ck_dir}/k{kbest}.pt")
 
 iw = IWPrior(Ce_train, N, iters=800)
 print(f"IW baseline fitted by marginal likelihood: nu0={iw.nu0:.2f}, trace(Psi0)/(nu0-d-1)={float(iw.Psi0.trace())/(iw.nu0-d-1):.2f}")
@@ -158,7 +167,7 @@ subj_id = meta[:, 0]
 J = args.J
 gen = torch.Generator(device=dev).manual_seed(1234)
 draws = {
-    "SC-SI (ours)": model.sample_posterior(Cal, J, gen=gen),
+    "SC-SI (ours)": scsi_draws(Cal, J, gen=gen),
     "IW conjugate (ML-fitted)": iw.sample_posterior(Cal, J, gen=gen),
 }
 plugins = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N),
@@ -167,7 +176,7 @@ plugins = {"Sample cov.": Cal, "Linear shrinkage (OAS)": oas_shrink(Cal, N),
 gen_rie = torch.Generator(device=dev).manual_seed(4242)
 # the extra log-score draws (beyond the first J) also get their own generator, for the same reason
 gen_score = torch.Generator(device=dev).manual_seed(5678)
-samplers = {"SC-SI (ours)": model.sample_posterior, "IW conjugate (ML-fitted)": iw.sample_posterior}
+samplers = {"SC-SI (ours)": scsi_draws, "IW conjugate (ML-fitted)": iw.sample_posterior}
 # long-run proxy: run-average of the other windows (excludes the calibration window and the validation window)
 Cref_full = []
 for (s, c, j) in meta:
@@ -193,7 +202,7 @@ for name in list(plugins) + list(draws):
     else:
         Cs = draws[name]
         score = posterior_predictive_logscore_mc(Val, N, Cs, samplers[name], Cal, max(args.J_score, J), args.score_batch, gen_score)
-    pit, pred, obs = directional_pit(None, Val, N, Cs, dirs, gen=gen_rie if name == "RIE (BBP)" else gen)
+    pit, pred, obs = directional_pit(Val, N, Cs, dirs, gen=gen_rie if name == "RIE (BBP)" else gen)
     per_case_score[name] = score.cpu().numpy()
     pit_all[name] = pit.cpu().numpy()
     lo, hi = torch.quantile(pred, 0.1, dim=-1), torch.quantile(pred, 0.9, dim=-1)
@@ -268,7 +277,7 @@ def dist_experiment():
     bc = wishart_channel(Ac[:, None].expand(-1, J, -1, -1).contiguous(), N, gen2)
     D["Param. bootstrap (SCM)"] = airm_distance(bo, bc).cpu().numpy()
     for nm, sampler in (("IW conjugate (ML-fitted)", lambda A: iw.sample_posterior(A, J, gen=gen2)),
-                        ("SC-SI (ours)", lambda A: model.sample_posterior(A, J, gen=gen2))):
+                        ("SC-SI (ours)", lambda A: scsi_draws(A, J, gen=gen2))):
         D[nm] = airm_distance(sampler(Ao), sampler(Ac)).cpu().numpy()
     for nm, dd in D.items():
         pt_est = np.median(dd, 1)
@@ -309,8 +318,8 @@ te_y = np.tile(np.repeat(np.arange(2), W), len(te))
 te_sub = np.repeat(te, 2 * W)
 Jc = 64
 gen3 = torch.Generator(device=dev).manual_seed(5)
-te_draws = model.sample_posterior(te_C, Jc, gen=gen3)                    # (M,Jc,d,d)
-tr_draws = model.sample_posterior(tr_C, 4, gen=gen3)                     # 4 draws per training window
+te_draws = scsi_draws(te_C, Jc, gen=gen3)                    # (M,Jc,d,d)
+tr_draws = scsi_draws(tr_C, 4, gen=gen3)                     # 4 draws per training window
 scaler = StandardScaler().fit(feats(tr_C))
 def fit_lr(X, y, C=1.0):
     return LogisticRegression(C=C, max_iter=2000).fit(scaler.transform(X), y)

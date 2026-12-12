@@ -79,7 +79,7 @@ for b in BASE:
     bs = [acc(P[M[OURS]], idx := np.concatenate([by[s] for s in rng.choice(subs, len(subs))]), 1.0) - acc(P[M[b]], idx, 1.0) for _ in range(NB)]
     bs50 = [acc(P[M[OURS]], idx, .5) - acc(P[M[b]], idx, .5) for idx in (np.concatenate([by[s] for s in rng.choice(subs, len(subs))]) for _ in range(NB))]
     bsn = [nll(P[M[OURS]], idx) - nll(P[M[b]], idx) for idx in (np.concatenate([by[s] for s in rng.choice(subs, len(subs))]) for _ in range(NB))]
-    # point estimate = full-sample paired difference (same convention as covutils.bootstrap_ci); interval = bootstrap percentiles
+    # point estimate = full-sample paired difference (same convention as backend.scores.bootstrap_ci); interval = bootstrap percentiles
     full = {"acc": acc(P[M[OURS]], allidx, 1.0) - acc(P[M[b]], allidx, 1.0), "acc50": acc(P[M[OURS]], allidx, .5) - acc(P[M[b]], allidx, .5),
             "nll": nll(P[M[OURS]], allidx) - nll(P[M[b]], allidx)}
     trip = lambda pt, v: [float(pt), *map(float, np.percentile(v, [2.5, 97.5]))]
