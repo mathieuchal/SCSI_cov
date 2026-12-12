@@ -175,35 +175,43 @@ def w1_trajectory(toy, a, device):
         train_file.save()
         print(f"  k={k:5d}  mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}  ({time.time() - t0:.0f}s)",
               flush=True)
-        gc.collect(); torch.cuda.empty_cache()
     return best_k
 
 
-def w1_report(toy, best_k, a, device):
-    """Report: the references (the oracle sampling floor and IW-ML, on the CPU) and SC-SI at best_k, on the test tasks,
-    into {toy}_W1.json (read by the paper tables)."""
-    R, tag, stem, ekey = run_of(toy, a)
-    protocol = w1_protocol(a)
-    W = Results(f"{R}/{toy.name}_W1.json", header={"toy": toy.name, **protocol, "N": toy.N, "d": toy.d})
-    W.check("", **protocol)
+def has_w1(w1_file, method):
+    """whether {toy}_W1.json holds method, under both aggregations over the test tasks (AGGS: mean and median)"""
+    return all(method in w1_file.data.get(agg, {}) for agg in AGGS)
+
+
+def put_w1(w1_file, method, w1, **info):
+    """store the W1 summary of method, w1 = {agg: {"value", "detail"}} (w1.w1_summary), in {toy}_W1.json, whose layout
+    is {agg: {method: entry}}; info (tag, k) goes first in the entry"""
     for agg in AGGS:
-        W.data.setdefault(agg, {})
-    todo = [m for m in ("oracle", "iw_ml") if not all(m in W.data[agg] for agg in AGGS)]
-    if todo:
+        w1_file.data[agg][method] = {**info, **w1[agg]}
+    w1_file.save()
+    print(f"  {method}: W1 mean {w1['mean']['value']:.4f}  median {w1['median']['value']:.4f}", flush=True)
+
+
+def w1_report(toy, best_k, a, device):
+    """Report: the W1 of the references and of SC-SI at best_k on the test tasks, into {toy}_W1.json (read by the
+    paper tables). Each method is computed only if the file does not hold it yet."""
+    R, tag, stem, ekey = run_of(toy, a)
+    w1_file = Results(f"{R}/{toy.name}_W1.json", header={"toy": toy.name, **w1_protocol(a), "N": toy.N, "d": toy.d})
+    w1_file.check("", **w1_protocol(a))
+
+    # 1. the references, on the CPU: Ce of the test tasks and the statistics of their oracle reference draws
+    if not (has_w1(w1_file, "oracle") and has_w1(w1_file, "iw_ml")):
         Ce, ref_stats = w1_reference(toy, a)
-        for m in todo:
-            s = w1_oracle_floor(ref_stats) if m == "oracle" else w1_iwml(iwml_w1(toy), Ce, a.J, ref_stats)
-            for agg in AGGS:
-                W.data[agg][m] = s[agg]
-            W.save()
-            print(f"  {m}: mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}", flush=True)
-    if not all(scored_at(W.data[agg].get(ekey, {}), tag, best_k) for agg in AGGS):
+        if not has_w1(w1_file, "oracle"):                 # sampling floor: W1 between two halves of the oracle draws
+            put_w1(w1_file, "oracle", w1_oracle_floor(ref_stats))
+        if not has_w1(w1_file, "iw_ml"):                  # posterior of the inverse-Wishart prior fitted by ML
+            put_w1(w1_file, "iw_ml", w1_iwml(iwml_w1(toy), Ce, a.J, ref_stats))
+
+    # 2. SC-SI at best_k (recomputed when the entry holds another checkpoint or another run)
+    if not all(scored_at(w1_file.data.get(agg, {}).get(ekey, {}), tag, best_k) for agg in AGGS):
         Ce, ref_stats = w1_reference(toy, a, device)
-        s = w1_scsi(toy, f"{R}/{stem}_k{best_k}.pt", Ce, a.J, ref_stats, a.threads, a.chunk)
-        for agg in AGGS:
-            W.data[agg][ekey] = {"tag": tag, "k": best_k, **s[agg]}
-        W.save()
-        print(f"  scsi k={best_k}  mean {s['mean']['value']:.4f}  median {s['median']['value']:.4f}", flush=True)
+        put_w1(w1_file, ekey, w1_scsi(toy, f"{R}/{stem}_k{best_k}.pt", Ce, a.J, ref_stats, a.threads, a.chunk),
+               tag=tag, k=best_k)
 
 
 def evaluate_w1(toy, a, device):

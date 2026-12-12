@@ -548,26 +548,27 @@ class IsoDiagToy(HMCToy):
 
 
 # the toys of the experiments: d=8, M=inf and M=5000
-TOYS = {
-    "iw_ri_d8_inf":    lambda: IWToy("iw_ri_d8_inf", 8, 40, -1, "ri", 16.0),
-    "iw_nonri_d8_inf": lambda: IWToy("iw_nonri_d8_inf", 8, 40, -1, "nonri", 16.0),
-    "factor_d8_inf":   lambda: FactorToy("factor_d8_inf", 8, 40, -1),
-    "iso_diag_d8_inf": lambda: IsoDiagToy("iso_diag_d8_inf", 8, 40, -1),
-    "ar1_d8_inf":      lambda: AR1Toy("ar1_d8_inf", 8, 40, -1),
-    "hetero_d8_inf":   lambda: HeteroskedasticToy("hetero_d8_inf", 8, 40, -1, r=3,
+TOYS = {                    # name -> constructor of the toy, called with its name (make_toy)
+    "iw_ri_d8_inf":    lambda name: IWToy(name, 8, 40, -1, "ri", 16.0),
+    "iw_nonri_d8_inf": lambda name: IWToy(name, 8, 40, -1, "nonri", 16.0),
+    "factor_d8_inf":   lambda name: FactorToy(name, 8, 40, -1),
+    "iso_diag_d8_inf": lambda name: IsoDiagToy(name, 8, 40, -1),
+    "ar1_d8_inf":      lambda name: AR1Toy(name, 8, 40, -1),
+    "hetero_d8_inf":   lambda name: HeteroskedasticToy(name, 8, 40, -1, r=3,
                                                     scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "diag_d8_inf":     lambda: DiagToy("diag_d8_inf", 8, 40, -1),
+    "diag_d8_inf":     lambda name: DiagToy(name, 8, 40, -1),
     # finite-data counterparts: same priors and N=40, one fixed training ensemble of M=5000 Ce
-    "iw_ri_d8_M5000":    lambda: IWToy("iw_ri_d8_M5000", 8, 40, 5000, "ri", 16.0),
-    "iw_nonri_d8_M5000": lambda: IWToy("iw_nonri_d8_M5000", 8, 40, 5000, "nonri", 16.0),
-    "factor_d8_M5000":   lambda: FactorToy("factor_d8_M5000", 8, 40, 5000),
-    "iso_diag_d8_M5000": lambda: IsoDiagToy("iso_diag_d8_M5000", 8, 40, 5000),
-    "ar1_d8_M5000":      lambda: AR1Toy("ar1_d8_M5000", 8, 40, 5000),
-    "hetero_d8_M5000":   lambda: HeteroskedasticToy("hetero_d8_M5000", 8, 40, 5000, r=3,
+    "iw_ri_d8_M5000":    lambda name: IWToy(name, 8, 40, 5000, "ri", 16.0),
+    "iw_nonri_d8_M5000": lambda name: IWToy(name, 8, 40, 5000, "nonri", 16.0),
+    "factor_d8_M5000":   lambda name: FactorToy(name, 8, 40, 5000),
+    "iso_diag_d8_M5000": lambda name: IsoDiagToy(name, 8, 40, 5000),
+    "ar1_d8_M5000":      lambda name: AR1Toy(name, 8, 40, 5000),
+    "hetero_d8_M5000":   lambda name: HeteroskedasticToy(name, 8, 40, 5000, r=3,
                                                       scale_min=0.4, scale_max=0.8, d_min=0.3, d_max=1.0),
-    "diag_d8_M5000":     lambda: DiagToy("diag_d8_M5000", 8, 40, 5000),
+    "diag_d8_M5000":     lambda name: DiagToy(name, 8, 40, 5000),
 }
 
 
 def make_toy(name):
-    return TOYS[name]()
+    """the toy registered under name (TOYS)"""
+    return TOYS[name](name)
