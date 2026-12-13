@@ -63,6 +63,10 @@ validation curves in `results/{TAG}_fold{i}_val.json`. It also writes an evaluat
 checkpoints (`results/{TAG}_results.json`, `_arrays.npz`), which the paper does not use (not versioned). If the checkpoints of a fold
 are already on disk, it loads them instead of training.
 
+In the code, `run_fold` runs one fold: the training ensemble and the test and validation cases (class `Market`), the
+Student-t nu, SC-SI trained or loaded (`train_or_load`), the checkpoint selected on the validation pairs
+(`select_checkpoint`) and the test evaluation (`evaluate_fold`); `summary` pools the three folds into the result files.
+
 The second command reuses these checkpoints without retraining. For each fold, it scores every checkpoint by the
 Student-t daily log-score of the validation pairs (nu is fitted per fold on the same pairs), selects the best one and
 evaluates it on the test months. It adds this validation curve to `{TAG}_fold{i}_val.json` (`tscore_nu7`).

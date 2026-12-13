@@ -1,6 +1,7 @@
 """Scores of a predictive law given posterior draws, from observed data only (no latent C):
   log-scores: wishart_logscore (one C), posterior_predictive_logscore (a posterior mixture, the toys and finance),
-      posterior_predictive_logscore_mc (the same with extra draws made in batches, EEG), daily_logscore (finance: Gaussian or Student-t daily returns)
+      posterior_predictive_logscore_mc (the same with extra draws made in batches, EEG), daily_logscore (finance:
+      Gaussian or Student-t daily returns) and its per-draw daily_logdensity
   calibration: directional_pit and functional_pit (PIT of a quadratic form or a functional through the Wishart
       channel), worst_case_pit_ks (the worst PIT-KS over a set of functionals), coverage_from_pit
   bootstrap_ci: group-level bootstrap confidence interval
@@ -53,31 +54,31 @@ def posterior_predictive_logscore_mc(Cval, N, Cs, sampler, Ccal, J_total, batch=
     return lse - math.log(J_total)
 
 
+def daily_logdensity(Rf, Cs, nu=None):
+    """log f(r_t ; C_j) of the daily return vectors Rf (M,T,d) under each draw Cs (M,J,d,d) -> (M,J,T): f the Gaussian
+    N(0, C_j) (nu None) or the multivariate Student-t with COVARIANCE C_j (scale (nu-2)/nu C_j, nu > 2)."""
+    M, J, d, _ = Cs.shape
+    L = torch.linalg.cholesky(Cs)
+    z = torch.linalg.solve_triangular(L, Rf.unsqueeze(1).expand(-1, J, -1, -1).transpose(-1, -2), upper=False)
+    logdet = 2 * torch.log(torch.diagonal(L, dim1=-2, dim2=-1)).sum(-1)         # log det C, (M,J)
+    if nu is None:
+        maha = (z ** 2).sum(-2)                                                 # r^T C^-1 r, (M,J,T)
+        return -0.5 * (maha + logdet.unsqueeze(-1) + d * math.log(2 * math.pi))
+    sc = (nu - 2.0) / nu
+    const = math.lgamma((nu + d) / 2) - math.lgamma(nu / 2) - 0.5 * d * math.log(nu * math.pi) - 0.5 * d * math.log(sc)
+    maha = (z ** 2).sum(-2) / sc                                                # r^T Sigma^-1 r, Sigma = sc C
+    return const - 0.5 * logdet.unsqueeze(-1) - 0.5 * (nu + d) * torch.log1p(maha / nu)
+
+
 def daily_logscore(Rf, Cs, nu=None, chunk=64):
     """Per-day posterior-predictive log-score of the forward daily return vectors -- a Lebesgue log-density of
     observed data, with no effective-dof knob and no Wishart channel:
-        (1/T) sum_t log (1/J) sum_j f(r_t ; C_j),
-    f the Gaussian N(0, C_j) (nu None) or the multivariate Student-t with COVARIANCE C_j (scale (nu-2)/nu C_j, nu > 2).
+        (1/T) sum_t log (1/J) sum_j f(r_t ; C_j)     (f: daily_logdensity).
     Each day is scored under the full predictive mixture, so drift of C within the window is absorbed by the
     posterior spread. Rf: (M,T,d) returns; Cs: (M,J,d,d) posterior draws (a plug-in is J=1). Returns (M,) nats per day."""
-    M, J, d, _ = Cs.shape
-    if nu is not None:
-        sc = (nu - 2.0) / nu
-        const = math.lgamma((nu + d) / 2) - math.lgamma(nu / 2) - 0.5 * d * math.log(nu * math.pi) - 0.5 * d * math.log(sc)
-    out = []
-    for i in range(0, M, chunk):
-        C, r = Cs[i:i + chunk], Rf[i:i + chunk]
-        L = torch.linalg.cholesky(C)                                            # (m,J,d,d)
-        z = torch.linalg.solve_triangular(L, r.unsqueeze(1).expand(-1, J, -1, -1).transpose(-1, -2), upper=False)
-        logdet = 2 * torch.log(torch.diagonal(L, dim1=-2, dim2=-1)).sum(-1)     # log det C, (m,J)
-        if nu is None:
-            maha = (z ** 2).sum(-2)                                             # r^T C^-1 r, (m,J,T)
-            lp = -0.5 * (maha + logdet.unsqueeze(-1) + d * math.log(2 * math.pi))
-        else:
-            maha = (z ** 2).sum(-2) / sc                                        # r^T Sigma^-1 r, Sigma = sc C
-            lp = const - 0.5 * logdet.unsqueeze(-1) - 0.5 * (nu + d) * torch.log1p(maha / nu)
-        out.append((torch.logsumexp(lp, 1) - math.log(J)).mean(-1))
-    return torch.cat(out)
+    J = Cs.shape[1]
+    return torch.cat([(torch.logsumexp(daily_logdensity(Rf[i:i + chunk], Cs[i:i + chunk], nu), 1) - math.log(J)).mean(-1)
+                      for i in range(0, Cs.shape[0], chunk)])
 
 
 # ------------------------------------------------------------------------------------------------ #
