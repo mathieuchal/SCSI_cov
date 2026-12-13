@@ -21,7 +21,8 @@ Every results file records its protocol and refuses another one; the validation 
 (evaluation/results.py). Nothing is recomputed: rerunning a finished evaluation changes no file.
 
 --ks: grid (paths.GRID, the M=inf default), all (every checkpoint on disk, the finite-data default), best (no
-trajectory), or a comma list; best_k is always scored. Examples:
+trajectory), or a comma list (evaluation/runs.trajectory_checkpoints); the trajectory also holds best_k when it is known (M=inf,
+and W1), and the report always scores best_k. Examples:
     python evaluate.py logscore                                       # the M=inf runs
     python evaluate.py w1
     python evaluate.py logscore --data M5000 --J_select 200000        # trajectory at J=2e5, value at best_k at 2e6
@@ -33,7 +34,7 @@ import torch
 from backend.toys import make_toy
 from evaluation.protocol import LogScoreProtocol, W1Protocol
 from evaluation.results import Results
-from evaluation.runs import checkpoints, select_toys
+from evaluation.runs import trajectory_checkpoints, select_toys
 from evaluation.toy_data import val_pairs, iwml_logscore_fit, make_testset, iwml_w1
 from evaluation.logscore import log_score_oracle, log_score_iwml, log_score_scsi
 from evaluation.w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwml, w1_scsi
@@ -66,9 +67,7 @@ def logscore_select(toy, a, device):
     finite = toy.M != -1
     train_file = Results(f"{R}/{stem}_train.json")
     seed = train_file.pair_seed("val_curve_", a.select_seed)
-    ks = checkpoints(R, stem, a.ks or ("all" if finite else "grid"))
-    if not finite and a.ks != "best":
-        ks = sorted({*ks, train_file.data["best_k"]})                    # M=inf: best_k is known, on the trajectory too
+    ks = trajectory_checkpoints(R, stem, a.ks, finite, None if finite else train_file.data["best_k"])   # finite: best_k is to come
     if ks:
         train_file.check("val_curve_", J=a.J_select, n_val=a.n_val, val_seed=seed)
         vc, pt = train_file.get_val_curve(), train_file.get_val_curve_per_task()
@@ -150,13 +149,13 @@ def w1_protocol(a):
 
 
 def w1_trajectory(toy, a, device):
-    """Trajectory: the W1 of SC-SI at the checkpoints of --ks and at best_k, on the test tasks, into the run's
+    """Trajectory: the W1 of SC-SI at the checkpoints of --ks and at best_k (none with --ks best), on the test tasks, into the run's
     _train.json ("w1_curve_mean", "w1_curve_median"). best_k is the run's (with finite data, set by the log-score:
     run `logscore` first). -> best_k"""
     R, tag, stem, _ = run_of(toy, a)
     train_file = Results(f"{R}/{stem}_train.json")
     best_k = train_file.data["best_k"]
-    ks = sorted({*checkpoints(R, stem, a.ks or ("all" if toy.M != -1 else "grid")), best_k})
+    ks = trajectory_checkpoints(R, stem, a.ks, toy.M != -1, best_k)
     curves = {agg: {int(k): v for k, v in train_file.data.get(f"w1_curve_{agg}", {}).items()} for agg in AGGS}
     todo = [k for k in ks if not all(k in curves[agg] for agg in AGGS)]
     print(f"--- {stem}: trajectory, {len(ks)} checkpoints ({len(todo)} to score), best_k = {best_k}", flush=True)

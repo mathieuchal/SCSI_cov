@@ -25,6 +25,13 @@ def checkpoints(R, stem, ks):
     return sorted(wanted & on_disk)
 
 
+def trajectory_checkpoints(R, stem, ks, finite, best_k=None):
+    """checkpoints of a trajectory: those of --ks on disk (default: 'all' with finite data, 'grid' with M=inf), and
+    best_k when it is known before the trajectory (M=inf for the log-score, always for W1); --ks best: none"""
+    found = checkpoints(R, stem, ks or ("all" if finite else "grid"))
+    return sorted({*found, best_k}) if best_k is not None and ks != "best" else found
+
+
 def select_toys(toys, regime):
     """the comma list toys, or (None) the toys of the data regime with a production run on disk"""
     if toys:
