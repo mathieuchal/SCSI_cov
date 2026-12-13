@@ -1,7 +1,7 @@
 d=8 toys, finite data M=5000: W1 / oracle sd per statistic at best_k (2026-11-17)
 ================================================================================
 
-Runs      : results/toys_M=5000/{toy}_d8_M5000_mlp_w512_d4 (MLP-4 w512, one training stage k=0..700, cosine outer lr)
+Runs      : results/log-space/toys_M=5000/{toy}_d8_M5000_mlp_w512_d4 (MLP-4 w512, one training stage k=0..700, cosine outer lr)
 best_k    : argmax of the SC-SI predictive log-score over the 45 checkpoints (evaluate.py logscore --J 200000: J=2e5, 10 validation
             pairs drawn independently of the training, Generator(2000)) -> iw_nonri k=8, factor k=12, diag k=100
 W1        : evaluate.py w1 --data M5000: 128 test tasks, J=1024, HMC reference of the M=inf toy (same

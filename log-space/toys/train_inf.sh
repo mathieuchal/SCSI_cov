@@ -4,7 +4,7 @@
 # removed: k=0..700, then k=700..1000 (and k=1000..2000 for ar1) at a constant outer lr; they are retrained bit for bit
 # only from git tag pre-callback-removal.)
 # Architectures from paths.py (ARCH): MLP-4 w512, except iso_diag (MLP-4 w1024) and ar1 (ResNet-4 w1024).
-# Outputs in results/toys_M=-1/, logs in ../logs/. One run at a time; a run whose _train.json is already on disk is
+# Outputs in results/log-space/toys_M=-1/, logs in ../logs/. One run at a time; a run whose _train.json is already on disk is
 # skipped, so the script can be relaunched after an interruption (an interrupted run restarts from its beginning).
 #
 #   bash train_inf.sh                  (from log-space/toys; master log ../logs/train_inf.log)
@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../.venv/bin/activate
-R=results/toys_M=-1; L=../logs
+R=results/log-space/toys_M=-1; L=../logs
 mkdir -p $R $L
 [ -z "${DRY:-}" ] && exec > >(tee -a $L/train_inf.log) 2>&1
 

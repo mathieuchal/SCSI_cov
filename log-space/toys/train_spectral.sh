@@ -5,7 +5,7 @@
 #   training     one stage each (cosine outer lr): iw_ri k=0..120, iso_diag k=0..240
 #   log-score    trajectory over every checkpoint at J=2e5, then best_k (the last checkpoint, as every M=inf run) at J=2e6
 #   W1           trajectory over every checkpoint and best_k
-# Tag spectral_follmer; outputs in results/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
+# Tag spectral_follmer; outputs in results/log-space/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
 # {toy}_logscore.json and {toy}_W1.json, next to the production run's "scsi"), logs in ../logs/. The oracle and IW-ML
 # references are those of the production runs (same pairs and test tasks; evaluate.py computes them if missing). A run
 # already trained is skipped and the evaluations are resumable.
@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../.venv/bin/activate
-R=results/toys_M=-1; L=../logs
+R=results/log-space/toys_M=-1; L=../logs
 mkdir -p $R $L
 [ -z "${DRY:-}" ] && exec > >(tee -a $L/train_spectral.log) 2>&1
 TAG=spectral_follmer

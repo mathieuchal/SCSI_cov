@@ -37,7 +37,8 @@ from evaluation.results import Results
 from evaluation.runs import trajectory_checkpoints, select_toys
 from evaluation.toy_data import val_pairs, iwml_logscore_fit, make_testset, iwml_w1
 from evaluation.logscore import log_score_oracle, log_score_iwml, log_score_scsi
-from evaluation.w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwml, w1_scsi
+from evaluation.w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwml, w1_scsi, iwml_draws, scsi_draws
+from evaluation.energy import log_features, energy_summary, energy_oracle_floor
 import paths
 
 
@@ -180,12 +181,14 @@ def has_w1(w1_file, method):
 
 
 def put_w1(w1_file, method, w1, **info):
-    """store the W1 summary of method, w1 = {agg: {"value", "detail"}} (w1.w1_summary), in {toy}_W1.json, whose layout
-    is {agg: {method: entry}}; info (tag, k) goes first in the entry"""
+    """store the summary of method, w1 = {agg: {"value", ...}} (w1.w1_summary, energy.energy_summary), in {toy}_W1.json
+    or {toy}_energy.json, whose layout is {agg: {method: entry}}; info (tag, k) goes first in the entry"""
     for agg in AGGS:
+        if agg not in w1_file.data:
+            w1_file.data[agg] = {}
         w1_file.data[agg][method] = {**info, **w1[agg]}
     w1_file.save()
-    print(f"  {method}: W1 mean {w1['mean']['value']:.4f}  median {w1['median']['value']:.4f}", flush=True)
+    print(f"  {method}: mean {w1['mean']['value']:.4f}  median {w1['median']['value']:.4f}", flush=True)
 
 
 def w1_report(toy, best_k, a, device):
@@ -210,6 +213,33 @@ def w1_report(toy, best_k, a, device):
                tag=tag, k=best_k)
 
 
+# ------------------------------------------------------------------------------------------------ #
+# energy distance (the whole matrix, log-Euclidean coordinates): references and SC-SI at best_k
+# ------------------------------------------------------------------------------------------------ #
+def evaluate_energy(toy, a, device):
+    """into {toy}_energy.json, on the test tasks and with the draws of the W1: the oracle sampling floor, IW-ML and
+    SC-SI at best_k (energy.py); each computed only if the file does not hold it yet"""
+    R, tag, stem, ekey = run_of(toy, a)
+    best_k = Results(f"{R}/{stem}_train.json").data["best_k"]
+    e_file = Results(f"{R}/{toy.name}_energy.json", header={"toy": toy.name, **w1_protocol(a), "N": toy.N, "d": toy.d})
+    e_file.check("", **w1_protocol(a))
+    todo = [m for m in ("oracle", "iw_ml") if not has_w1(e_file, m)]
+    scsi_todo = not all(scored_at(e_file.data.get(agg, {}).get(ekey, {}), tag, best_k) for agg in AGGS)
+    print(f"--- {toy.name}: energy distance, {', '.join(todo + ([ekey] if scsi_todo else [])) or 'nothing'} to compute", flush=True)
+    if not (todo or scsi_todo):
+        return
+    _, Ce = make_testset(toy, a.n_test)
+    ref_C, _ = get_reference(toy, Ce, a.n_ref, f"{paths.res_dir(toy.name)}/{toy.name}_ref.pt")
+    ref_x = log_features(ref_C)
+    if "oracle" in todo:
+        put_w1(e_file, "oracle", energy_oracle_floor(ref_x))
+    if "iw_ml" in todo:
+        put_w1(e_file, "iw_ml", energy_summary(log_features(iwml_draws(iwml_w1(toy), Ce, a.J)), ref_x))
+    if scsi_todo:
+        Cs = scsi_draws(toy, f"{R}/{stem}_k{best_k}.pt", Ce.to(device), a.J, a.threads, a.chunk)
+        put_w1(e_file, ekey, energy_summary(log_features(Cs), ref_x), tag=tag, k=best_k)
+
+
 def evaluate_w1(toy, a, device):
     print(f"--- {toy.name}", flush=True)
     if a.ref_only:
@@ -223,7 +253,7 @@ def evaluate_w1(toy, a, device):
 if __name__ == "__main__":
     LS, W1 = LogScoreProtocol(), W1Protocol()
     ap = argparse.ArgumentParser(description="log-score or W1 of the toy runs (see the module docstring)")
-    ap.add_argument("metric", choices=["logscore", "w1"])
+    ap.add_argument("metric", choices=["logscore", "w1", "energy"])
     ap.add_argument("--toys", default=None, help="comma-separated toy names (default: the runs of --data on disk)")
     paths.add_data_arg(ap)
     ap.add_argument("--tag", default=None, help="run to evaluate, {toy}_{tag} (default: the production run, paths.tag); "
@@ -257,4 +287,4 @@ if __name__ == "__main__":
     if logscore:                                                            # log-score: TF32 matmuls throughout
         torch.backends.cuda.matmul.allow_tf32 = True; torch.backends.cudnn.allow_tf32 = True
     for name in select_toys(a.toys, a.data):
-        (evaluate_logscore if logscore else evaluate_w1)(make_toy(name), a, device)
+        {"logscore": evaluate_logscore, "w1": evaluate_w1, "energy": evaluate_energy}[a.metric](make_toy(name), a, device)

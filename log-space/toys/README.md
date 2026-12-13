@@ -43,7 +43,7 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 | `evaluate.py` | the evaluation script (steps 2 and 3) |
 | `toy_logscore_w1_curve.py`, `toy_logscore_w1_curve_spectral.py`, `toy_paper_table.py`, `toy_w1_tables.py` | the figures and the tables (step 4) |
 
-**Data regimes.** A toy name ends with its regime: `{base}_d8_inf` for infinite data (a fresh training ensemble at every E-step, `toy.M == -1`), `{base}_d8_M5000` for one fixed training ensemble of M=5000 noisy Ce. Results go to `results/toys_M=-1/` or `results/toys_M=5000/`, figures and tables to `figs/` or `figs_M=5000/`. The scripts that handle one toy derive the folder from its name. The evaluation and table scripts take `--data inf|M5000` (default `inf`). By default the evaluation scripts process every run of that regime present on disk; `--toys a,b` restricts them.
+**Data regimes.** A toy name ends with its regime: `{base}_d8_inf` for infinite data (a fresh training ensemble at every E-step, `toy.M == -1`), `{base}_d8_M5000` for one fixed training ensemble of M=5000 noisy Ce. Results go to `results/log-space/toys_M=-1/` or `results/log-space/toys_M=5000/`, figures and tables to `figs/` or `figs_M=5000/`. **Spaces:** `results/log-space/` holds every run transporting log C (and the spectral runs), `results/factor-space/` the runs transporting the Cholesky factor of C (`--encoding chol`, `train_factor.sh`); `toy_train.py` picks the space from the chart (`paths.space_of`) and refuses to overwrite an existing run. The scripts that handle one toy derive the folder from its name. The evaluation and table scripts take `--data inf|M5000` (default `inf`). By default the evaluation scripts process every run of that regime present on disk; `--toys a,b` restricts them.
 
 ## The seven production runs (M=inf)
 
@@ -116,6 +116,14 @@ Two steps, on the same test tasks. The **trajectory** (`w1_trajectory`) scores S
 |---|---|
 | `{toy}_W1.json` | `toy`, `n_test`, `n_ref`, `J`, `N`, `d`, then `mean` and `median`, each with `oracle`, `iw_ml` and `scsi` {`tag`, `k`=best_k}; each entry holds `value` and `detail` = {stat: {`w1`, `std`}} |
 | `{STEM}_train.json` | adds `w1_curve_mean`, `w1_curve_median` = {k: value}, `w1_curve_n_test`, `w1_curve_n_ref`, `w1_curve_J` |
+
+## 3b. Energy distance: `evaluate.py energy`
+
+```bash
+python evaluate.py energy [--data M5000] [--toys a,b] [--tag TAG]
+```
+
+A complement to the W1 on the whole matrix (`evaluation/energy.py`): per test task, the draws are mapped to log-Euclidean coordinates svec(log C) and D = (2 E|X − Y| − E|X − X′| − E|Y − Y′|) / E|Y − Y′| (X the method's draws, Y the oracle reference draws; zero iff the laws are equal, no bandwidth), aggregated by the mean and the median over the tasks. Same test tasks, reference draws and method draws as the W1. It writes `{toy}_energy.json` (same layout as `{toy}_W1.json`): the oracle floor (two halves of the reference draws; ≈ 0, the estimator being unbiased), IW-ML and SC-SI at `best_k`.
 
 ## 4. Figure and tables
 

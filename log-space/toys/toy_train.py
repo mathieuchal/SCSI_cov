@@ -11,7 +11,7 @@ removed: k=0..700, then k=700..1000 at a constant outer lr 5e-5, and k=1000..200
 
 Warm start: --init_from CKPT.pt loads the networks of a checkpoint (architecture, chart and sampler options from it) and
 runs the outer iterations k+1..--n_outer, the outer lr cosine restarting over them (set its start with --lr):
-    python toy_train.py --toy TOY --tag TAG --init_from results/toys_M=-1/TOY_TAG_k700.pt --n_outer 1000
+    python toy_train.py --toy TOY --tag TAG --init_from results/log-space/toys_M=-1/TOY_TAG_k700.pt --n_outer 1000
 With the same --tag the run is extended in place (checkpoints k > 700, then _model.pt and _train.json). Its random
 streams are drawn from the new seed --seed + 10000 k (recorded in _train.json, "warm_start"), so that the M=inf
 ensembles and the training noise are not those of the original run again; with finite data the training ensemble stays
@@ -78,7 +78,6 @@ if __name__ == '__main__':
     torch.set_num_threads(a.threads)
     toy = make_toy(a.toy)
     stem = toy.name + (f"_{a.tag}" if a.tag else "")
-    a.out_dir = paths.res_dir(toy.name)                  # results/toys_M=-1 (M=inf toys) or results/toys_M=5000 (paths.py)
     d, N = toy.d, toy.N
     infinite = (toy.M == -1)
     print(f"infinite is set to {infinite}")
@@ -88,6 +87,15 @@ if __name__ == '__main__':
         for k, v in ck0.get("scsi", {}).items():
             setattr(a, k, v)
         print(f"warm start from {a.init_from}: k={ck0['k']}  hidden={a.hidden}  depth={a.depth}", flush=True)
+    # results/{space}/toys_M=..., the space from the chart (paths.space_of): factor-space for chol, log-space otherwise
+    a.out_dir = paths.res_dir(toy.name, paths.space_of(a.encoding))
+    # never overwrite a run: a fresh run refuses an existing stem; a warm start only adds its checkpoints k > k0
+    existing = [f for f in os.listdir(a.out_dir) if f.startswith(f"{stem}_k") or f == f"{stem}_train.json"] \
+        if os.path.isdir(a.out_dir) else []
+    if existing and ck0 is None:
+        raise SystemExit(f"{a.out_dir}/{stem}: a run already exists ({len(existing)} files); choose another --tag")
+    if ck0 is not None and any(os.path.exists(f"{a.out_dir}/{stem}_k{k}.pt") for k in range(ck0["k"] + 1, a.n_outer + 1)):
+        raise SystemExit(f"{a.out_dir}/{stem}: checkpoints beyond k={ck0['k']} already exist; choose another --tag")
     # seed of the training random streams (the M=inf ensembles, SC-SI's generators): --seed, and on a warm start from
     # checkpoint k the new seed --seed + 10000 k, so that the extension does not replay the streams of the original run
     stream_seed = a.seed if ck0 is None else a.seed + 10_000 * ck0["k"]

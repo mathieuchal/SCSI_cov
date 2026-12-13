@@ -2,9 +2,9 @@
 (the production run at its best_k) and IW-ML.
 
 Inputs (no computation, only reads):
-  results/toys_M=-1/{toy}_logscore.json   (evaluate.py logscore): per-pair log-scores of the oracle, IW-ML and SC-SI at
+  results/log-space/toys_M=-1/{toy}_logscore.json   (evaluate.py logscore): per-pair log-scores of the oracle, IW-ML and SC-SI at
                                      best_k (J=2e6, 10 validation pairs)
-  results/toys_M=-1/{toy}_W1.json         (evaluate.py w1): W1 / oracle sd per statistic, mean or median over the 128 test tasks
+  results/log-space/toys_M=-1/{toy}_W1.json         (evaluate.py w1): W1 / oracle sd per statistic, mean or median over the 128 test tasks
 
 Columns: log-score gap = oracle - method (nats per task, paired over the validation pairs; lower is better, negative =
 above the oracle), then the six W1 statistics and their average ("avg"; corr01 is "--" for the diagonal toy, whose

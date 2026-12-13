@@ -10,7 +10,7 @@ returning w1_summary's {agg: {"value", "detail": {stat: {"w1", "std"}}}} (seeds:
   w1_oracle_floor : the sampling floor, W1 between the two halves of the reference draws
   w1_iwml         : a fitted IW-ML prior (toy_data.iwml_w1), J draws per task
   w1_scsi         : an SC-SI checkpoint, J draws per task, TF32 during sampling
-Used by evaluate.py.
+(their draws: iwml_draws, scsi_draws, also used by the energy distance, energy.py). Used by evaluate.py.
 """
 import math, os, time
 import numpy as np, torch
@@ -100,15 +100,25 @@ def w1_oracle_floor(ref_stats):
     return w1_summary({s: v[:, :R] for s, v in ref_stats.items()}, {s: v[:, R:2 * R] for s, v in ref_stats.items()})
 
 
+def iwml_draws(iw, Ce, J):
+    """J IW-ML posterior draws per test task (seed w1_draws) -> (M, J, d, d)"""
+    return iw.sample_posterior(Ce, J, gen=torch.Generator().manual_seed(SEEDS["w1_draws"]))
+
+
+def scsi_draws(toy, path, Ce, J, threads=4, chunk=131072, n_steps=None):
+    """J posterior draws per test task of the SC-SI checkpoint at path (seed w1_draws, TF32 during sampling: ~4x
+    faster, W1 unchanged to 4 decimals); n_steps = SDE steps (None: the model's default, Delta t = 1/64)"""
+    m, _ = load_scsi(toy, path, threads)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    Cs = m.sample_posterior(Ce, J, gen=torch.Generator(device=m.device).manual_seed(SEEDS["w1_draws"]), chunk=chunk, n_steps=n_steps)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    return Cs
+
+
 def w1_iwml(iw, Ce, J, ref_stats):
-    return w1_summary(stats_np(iw.sample_posterior(Ce, J, gen=torch.Generator().manual_seed(SEEDS["w1_draws"])), Ce), ref_stats)
+    return w1_summary(stats_np(iwml_draws(iw, Ce, J), Ce), ref_stats)
 
 
 def w1_scsi(toy, path, Ce, J, ref_stats, threads=4, chunk=131072, n_steps=None):
-    """SC-SI checkpoint at path; n_steps = SDE steps (None: the model's default, Delta t = 1/64)"""
-    m, _ = load_scsi(toy, path, threads)
-    torch.backends.cuda.matmul.allow_tf32 = True           # sampling only (~4x faster, W1 unchanged to 4 decimals)
-    Cs = m.sample_posterior(Ce, J, gen=torch.Generator(device=m.device).manual_seed(SEEDS["w1_draws"]), chunk=chunk, n_steps=n_steps)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    s = w1_summary(stats_np(Cs, Ce), ref_stats)
-    return s
+    """SC-SI checkpoint at path"""
+    return w1_summary(stats_np(scsi_draws(toy, path, Ce, J, threads, chunk, n_steps), Ce), ref_stats)

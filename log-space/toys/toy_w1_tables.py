@@ -1,4 +1,4 @@
-"""W1 tables of the d=8 toys, from results/toys_M=-1/{toy}_W1.json (evaluate.py w1): SC-SI (the production run at its best_k)
+"""W1 tables of the d=8 toys, from results/log-space/toys_M=-1/{toy}_W1.json (evaluate.py w1): SC-SI (the production run at its best_k)
 and IW-ML.
 
 W1 / ref-sd per statistic, aggregated over the 128 test tasks by the mean (table "mean") or the median (table "median");
@@ -6,7 +6,7 @@ last column = average over the statistics ("value"; corr01 left out for the diag
 there). Bold: the better of SC-SI / IW-ML in each column, at the printed precision.
 
     python toy_w1_tables.py      -> figs/toy_w1_table_{mean,median}.{md,tex}
-    python toy_w1_tables.py --data M5000   -> figs_M=5000/...  (the M=5000 runs present in results/toys_M=5000)
+    python toy_w1_tables.py --data M5000   -> figs_M=5000/...  (the M=5000 runs present in results/log-space/toys_M=5000)
 """
 import argparse, json, math, os
 import paths

@@ -3,7 +3,7 @@ SC-SI runs (charts.Spec, tag spectral_follmer, trained by train_spectral.sh) ove
 columns: log-score gap to the oracle (top) and W1 (bottom), along training. Also writes a summary table at best_k
 (the last checkpoint) of the spectral and production runs, the oracle and IW-ML.
 
-Inputs (results/toys_M=-1/): the spectral run's {toy}_spectral_follmer_train.json, "val_curve" (log-score
+Inputs (results/log-space/toys_M=-1/): the spectral run's {toy}_spectral_follmer_train.json, "val_curve" (log-score
 trajectory on the production runs' validation pairs, at J=2e5: the blue curves are at J=2e6) and "w1_curve_median";
 {toy}_logscore.json and {toy}_W1.json, entries "scsi_spectral_follmer" (best_k, log-score at J=2e6), "scsi",
 "oracle"/"oracle_exact" and "iw_ml". Gap = mean log-score - mean oracle (same pairs: the mean of the paired gaps).

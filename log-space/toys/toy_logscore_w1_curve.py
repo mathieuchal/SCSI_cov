@@ -3,10 +3,10 @@ EM outer iteration k -- one column per toy, two separate y-axes (no dual axis).
 
 Inputs
   log-score (evaluate.py logscore, J=2e6, 10 validation pairs): SC-SI trajectory = "val_curve" of the run's
-             results/toys_M=-1/{toy}_{TAGS[toy]}_train.json; oracle and IW-ML from results/toys_M=-1/{toy}_logscore.json
+             results/log-space/toys_M=-1/{toy}_{TAGS[toy]}_train.json; oracle and IW-ML from results/log-space/toys_M=-1/{toy}_logscore.json
              (the oracle is the closed form for the IW toys, HMC/grid Monte-Carlo at the same J otherwise)
   W1 (default median over the test tasks, --mean the mean): SC-SI trajectory = "w1_curve_median" / "w1_curve_mean"
-             of the run's _train.json (evaluate.py w1); IW-ML from results/toys_M=-1/{toy}_W1.json (evaluate.py w1).
+             of the run's _train.json (evaluate.py w1); IW-ML from results/log-space/toys_M=-1/{toy}_W1.json (evaluate.py w1).
 
     python toy_logscore_w1_curve.py               -> figs/logscore_w1_vs_k_d8.png
     python toy_logscore_w1_curve.py --no_hetero   -> figs/logscore_w1_vs_k_d8_nohetero.png

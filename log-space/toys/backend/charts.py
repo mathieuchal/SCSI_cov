@@ -112,9 +112,11 @@ class Sym(Chart):
 
 class Chol(Chart):
     """Cholesky chart for a fixed dimension d: Y = lower-triangular factor Sigma of C (C = Sigma Sigma^T), flattened.
-    The observation is never decomposed: the network's conditioning input Ye is svec of Ce's lower triangle. The
-    clean state is the factor itself, so the channel needs no further Cholesky (Ce = (1/N) Sigma Z Z^T Sigma^T).
-    Sigma is defined up to column sign flips; canonicalize() makes its diagonal positive."""
+    The clean state is the factor itself, so the channel never forms C (Ce = (1/N) Sigma Z Z^T Sigma^T). The network's
+    conditioning input Ye is the Cholesky factor of the observation, chol(Ce), in the same coordinates as Y: the bridge
+    goes from chol(Ce) to chol(C), as the log chart's from log Ce to log C (conditioning on the entries of Ce instead,
+    a different scale, gave a 2x worse W1 on the factor toy). Sigma is defined up to column sign flips; canonicalize()
+    makes its diagonal positive."""
 
     def __init__(self, d: int, device=None):
         self.d = d
@@ -123,7 +125,6 @@ class Chol(Chart):
         self.device = device
         il = torch.tril_indices(d, d, device=device)
         self.i0, self.i1 = il[0], il[1]
-        self.scale = torch.where(self.i0 == self.i1, 1.0, math.sqrt(2.0)).to(DT).to(device)
 
     def flatten(self, Sigma: torch.Tensor) -> torch.Tensor:
         return Sigma[..., self.i0, self.i1]
@@ -150,10 +151,7 @@ class Chol(Chart):
         return Sigma @ Sigma.transpose(-1, -2)
 
     def condition(self, Ce: torch.Tensor, eps0: float = 0.0) -> torch.Tensor:
-        Ce = Ce.to(DT)
-        if eps0 > 0:
-            Ce = Ce + eps0 * torch.eye(self.d, dtype=DT, device=Ce.device)
-        return Ce[..., self.i0, self.i1] * self.scale
+        return self.encode(Ce, eps0)
 
     def corrupt(self, Sigma: torch.Tensor, N: int, gen=None) -> torch.Tensor:
         Sigma = Sigma.to(DT)
