@@ -56,23 +56,19 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 ## 1. Train: `toy_train.py`
 
 ```bash
-bash train_inf.sh       # the seven M=inf runs, every stage, one run at a time (DRY=1: print the commands only)
+bash train_inf.sh       # the seven M=inf runs, one at a time (DRY=1: print the commands only)
 ```
 
-`train_inf.sh` runs, for each toy, the commands below. For one toy:
+Each run is a single training stage with the cosine outer lr (`SCSI._outer_lr0`). For one toy:
 
 ```bash
-T=factor_d8_inf; TAG=mlp_w512_d4; R=results/toys_M=-1
-python toy_train.py --toy $T --tag $TAG > ../logs/${T}_${TAG}_train.log 2>&1                     # stage 1: k=0..700, cosine outer lr
-python toy_train.py --toy $T --tag $TAG --n_outer 1000 --resume $R/${T}_${TAG}_k700.pt \
-       > ../logs/${T}_${TAG}_train_k700-1000.log 2>&1                                             # stage 2: constant lr 5e-5
+T=factor_d8_inf; TAG=mlp_w512_d4
+python toy_train.py --toy $T --tag $TAG --n_outer 1000 > ../logs/${T}_${TAG}_train.log 2>&1
 ```
 
-Add `--hidden 1024` for `iso_diag_d8_inf`, and `--arch resnet --hidden 1024` for `ar1_d8_inf`, which has a third stage: `--n_outer 2000 --resume $R/${T}_${TAG}_k1000.pt`. On `--resume`, the architecture is read from the checkpoint.
+Add `--hidden 1024` for `iso_diag_d8_inf`, and `--arch resnet --hidden 1024 --n_outer 2000` for `ar1_d8_inf`. To train a run further, `--init_from {STEM}_k{k}.pt --n_outer K` starts from that checkpoint's networks and runs the outer iterations k+1..K, with the outer lr cosine restarting over them (its start set by `--lr`). Its random streams come from the seed `--seed + 10000 k`, so that the M=inf ensembles and the training noise of the original run are not replayed; with finite data the training ensemble stays the same. The M=5000 runs are trained by `bash train_M5000.sh` (k=0..700, see below).
 
-The M=5000 runs are trained by `bash train_M5000.sh` (one stage, see below).
-
-The run is fully seeded. The weights, the normalisation, the three generator states and the outer-lr schedule are stored in every checkpoint. A rerun with the same commands reproduces the checkpoints bit for bit on the same hardware and software versions (`requirements.txt`). On another GPU or with other library versions, floating-point reductions may differ slightly, so the checkpoints and the numbers derived from them can differ at the level of rounding errors. With finite data, `--resume` redraws the same fixed training ensemble as the original run.
+The run is fully seeded: a rerun with the same command reproduces its checkpoints bit for bit on the same hardware and software versions (`requirements.txt`); on another GPU or with other library versions, floating-point reductions may differ slightly. The versioned M=inf runs were trained with an earlier version of `toy_train.py` (a validation callback that drew from the training stream, and stages continued by a `--resume` option: k=0..700, then k=700..1000, and k=1000..2000 for ar1, at a constant outer lr 5e-5); they are retrained bit for bit only from the git tag `pre-callback-removal`. Their evaluation does not depend on it.
 
 | file | content |
 |---|---|

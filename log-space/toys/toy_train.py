@@ -3,23 +3,28 @@ checkpoint. No clean covariance is given to the learner. With finite data, evalu
 argmax of the log-score trajectory. (Up to tag pre-callback-removal, a callback also scored 300 validation pairs at each
 checkpoint; its draws were part of the training random stream, so the runs trained before are reproducible from that tag.)
 
-Defaults = the d=8 production runs (MLP-4 w512, seed 0, m_inf 5000, 26 threads), stage 1 of the two-stage protocol:
-    stage 1: python toy_train.py --toy TOY --tag mlp_w512_d4                       # cosine outer lr 5e-4 -> 1e-5, k=0..700
-    stage 2: python toy_train.py --toy TOY --tag mlp_w512_d4 --n_outer 1000 \
-                 --resume results/toys_M=-1/TOY_mlp_w512_d4_k700.pt                       # constant lr 5e-5 (--resume_lr), k=700..1000
-Exceptions: iso_diag_d8_inf uses --hidden 1024 (tag mlp_w1024_d4); ar1_d8_inf uses --arch resnet --hidden 1024
-(tag resnet_w1024_d4) and a third stage, --n_outer 2000 --resume ..._k1000.pt (constant 5e-5, k=1000..2000).
-On --resume the architecture is read from the checkpoint, so --hidden/--arch need not be repeated.
+Defaults = the d=8 production runs (MLP-4 w512, seed 0, m_inf 5000, 26 threads), in one training stage:
+    python toy_train.py --toy TOY --tag mlp_w512_d4                        # cosine outer lr 5e-4 -> 1e-5, k=0..700
+Exceptions: iso_diag uses --hidden 1024 (tag mlp_w1024_d4); ar1 uses --arch resnet --hidden 1024 (tag resnet_w1024_d4).
+(The versioned M=inf runs were trained up to tag pre-callback-removal, in stages continued by a --resume option since
+removed: k=0..700, then k=700..1000 at a constant outer lr 5e-5, and k=1000..2000 for ar1.)
+
+Warm start: --init_from CKPT.pt loads the networks of a checkpoint (architecture, chart and sampler options from it) and
+runs the outer iterations k+1..--n_outer, the outer lr cosine restarting over them (set its start with --lr):
+    python toy_train.py --toy TOY --tag TAG --init_from results/toys_M=-1/TOY_TAG_k700.pt --n_outer 1000
+With the same --tag the run is extended in place (checkpoints k > 700, then _model.pt and _train.json). Its random
+streams are drawn from the new seed --seed + 10000 k (recorded in _train.json, "warm_start"), so that the M=inf
+ensembles and the training noise are not those of the original run again; with finite data the training ensemble stays
+the same (Generator(1000 + --seed)).
 
 Coordinates and sampler (scsi.py; defaults = the production runs: --encoding log --sampler sde, residual head):
     --encoding log | chol | spectral (rotationally invariant priors only), --sampler sde | ode, --n_steps,
     --head residual | standardized (default: residual for sde, standardized for ode), --init deconv | raw
     (default: deconv for the log encoding, raw otherwise). They are saved in the checkpoints ("scsi") and read
-    back on --resume and by runs.load_scsi.
+    back by runs.load_scsi and --init_from.
 
 Outer lr schedule (SCSI._outer_lr0): the k-th outer refit runs its own inner cosine from a ceiling lr0_k down to
-lr0_k*lr_end/lr. A fresh run anneals lr0_k by a cosine from lr*0.5 (k=1) to lr*0.5*lr_outer_floor_ratio (k=n_outer);
-a resumed run holds lr0_k = resume_lr constant (warm restart: 5e-5 sits above the stage-1 floor 1e-5)."""
+lr0_k*lr_end/lr; lr0_k decays by a cosine from lr*0.5 (k=1) to lr*0.5*lr_outer_floor_ratio (k=n_outer)."""
 import argparse, json, os, time
 import torch
 from backend.scsi import SCSI, SCSIConfig
@@ -67,10 +72,8 @@ if __name__ == '__main__':
                      help="SCSIConfig.lr_outer_floor_ratio -- fresh run: k=n_outer's outer lr ceiling as a "
                           "fraction of k=1's (lr*0.5)")
     ap.add_argument("--tag", default="", help="suffix for output files, to keep several training variants of one toy")
-    ap.add_argument("--resume", default="", help="path to a checkpoint .pt (as saved by this script) to resume "
-                                                   "training from, instead of starting from the sampleable-prior init")
-    ap.add_argument("--resume_lr", type=float, default=5e-5,
-                     help="with --resume: constant outer lr ceiling over the resumed outer iterations (SCSIConfig.resume_lr)")
+    ap.add_argument("--init_from", default="", help="warm start from this checkpoint: its networks, then outer "
+                    "iterations k+1..n_outer (see the module docstring)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="SCSIConfig.device")
     a = ap.parse_args()
     torch.set_num_threads(a.threads)
@@ -78,42 +81,37 @@ if __name__ == '__main__':
     stem = toy.name + (f"_{a.tag}" if a.tag else "")
     a.out_dir = paths.res_dir(toy.name)                  # results/toys_M=-1 (M=inf toys) or results/toys_M=5000 (paths.py)
     d, N = toy.d, toy.N
-    g = torch.Generator().manual_seed(1000 + a.seed)
     infinite = (toy.M == -1)
     print(f"infinite is set to {infinite}")
-
-    resume_ckpt = None
-    if a.resume:
-        resume_ckpt = torch.load(a.resume, map_location="cpu")
-        # the architecture always comes from the checkpoint (it overrides --hidden/--depth/--arch/--nhead and the
-        # coordinate/sampler options)
-        a.hidden, a.depth = resume_ckpt.get("hidden", a.hidden), resume_ckpt.get("depth", a.depth)
-        a.arch, a.nhead = resume_ckpt.get("arch", a.arch), resume_ckpt.get("nhead", a.nhead)
-        for k, v in resume_ckpt.get("scsi", {}).items():
+    ck0 = torch.load(a.init_from, map_location="cpu") if a.init_from else None
+    if ck0 is not None:                                      # the architecture and options come from the checkpoint
+        a.hidden, a.depth, a.arch, a.nhead = ck0["hidden"], ck0["depth"], ck0["arch"], ck0.get("nhead", a.nhead)
+        for k, v in ck0.get("scsi", {}).items():
             setattr(a, k, v)
-        if resume_ckpt.get("outer_gen_state") is not None:
-            g.set_state(resume_ckpt["outer_gen_state"])                     # continue the SAME training-data stream, not a fresh replay
-        print(f"resuming from {a.resume}: k={resume_ckpt['k']}  hidden={a.hidden}  depth={a.depth}", flush=True)
+        print(f"warm start from {a.init_from}: k={ck0['k']}  hidden={a.hidden}  depth={a.depth}", flush=True)
+    # seed of the training random streams (the M=inf ensembles, SC-SI's generators): --seed, and on a warm start from
+    # checkpoint k the new seed --seed + 10000 k, so that the extension does not replay the streams of the original run
+    stream_seed = a.seed if ck0 is None else a.seed + 10_000 * ck0["k"]
 
-    if infinite: # fresh (C, Ce) ensemble every E-step
+    if infinite:  # fresh (C, Ce) ensemble every E-step
+        g = torch.Generator().manual_seed(1000 + stream_seed)
+
         def Ce_tr(B):
             return wishart_channel(toy.sample_prior(B, g), N, g)
     else:
-        # the ONLY training data: one fixed ensemble of M noisy Ce. On --resume it must be the SAME ensemble as in the
-        # original run, so it is redrawn from a fresh Generator(1000+seed) (g itself was restored to the checkpoint's state);
-        # a fresh run draws it from g as before (identical stream).
-        gd = torch.Generator().manual_seed(1000 + a.seed) if resume_ckpt is not None else g
-        C_tr = toy.sample_prior(toy.M, gd); Ce_tr = wishart_channel(C_tr, N, gd); del C_tr
+        # the ONLY training data: one fixed ensemble of M noisy Ce, drawn from Generator(1000+seed), the same on a warm start
+        g = torch.Generator().manual_seed(1000 + a.seed)
+        C_tr = toy.sample_prior(toy.M, g); Ce_tr = wishart_channel(C_tr, N, g); del C_tr
     a.head = a.head or ("residual" if a.sampler == "sde" else "standardized")
     a.init = a.init or ("deconv" if a.encoding == "log" else "raw")
     SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "refresh_every", "orient_steps")
     cfg = SCSIConfig.from_flat(
-        N=N, d=d, seed=a.seed, threads=a.threads, device=a.device,
+        N=N, d=d, seed=stream_seed, threads=a.threads, device=a.device,
         arch=a.arch, hidden=a.hidden, depth=a.depth, nhead=a.nhead, head=a.head,                           # model
         encoding=a.encoding, orient_steps=a.orient_steps,                                                  # chart
         sampler=a.sampler, n_steps=a.n_steps, sigma=a.sigma, ode_method=a.ode_method, ref_sd=a.ref_sd,     # sampler
         n_outer=a.n_outer, steps_first=a.steps_first, steps_outer=a.steps_outer, batch=a.batch, lr=a.lr,   # training
-        lr_end=a.lr_end, lr_outer_floor_ratio=a.lr_outer_floor_ratio, resume_lr=a.resume_lr, n_recon=a.n_recon,
+        lr_end=a.lr_end, lr_outer_floor_ratio=a.lr_outer_floor_ratio, n_recon=a.n_recon,
         init=a.init, log_prior_inflate=1.5, refresh_every=a.refresh_every)
     model = SCSI(cfg)
     CK = [k for k in (0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300,
@@ -122,40 +120,31 @@ if __name__ == '__main__':
                        1100, 1120, 1140, 1160, 1180, 1200, 1220, 1240, 1260, 1280, 1300,
                        1320, 1340, 1360, 1380, 1400, 1420, 1440, 1460, 1480, 1500, 1520, 1540, 1560, 1580, 1600, *range(1620, 5001, 20)) if k <= a.n_outer]
     os.makedirs(a.out_dir, exist_ok=True)
-    last = [resume_ckpt["k"] if resume_ckpt is not None else None]       # the last checkpoint saved = best_k
+    last = [None]                                                    # the last checkpoint saved = best_k
 
     def cb(m, k):
         if k in CK:
-            e0, n0 = m.ema_net, m.net
-            # every checkpoint (trajectory analysis, and a resume point): net + ema_net + generator states, so
-            # training can be continued later (--resume) instead of restarted from the sampleable-prior init.
-            torch.save({"state": e0.state_dict(), "net_state": n0.state_dict(), **e0.norm_state(),   # head stats (mu, sd)
+            e0 = m.ema_net                                           # the EMA net, its head stats, the trained net
+            torch.save({"state": e0.state_dict(), "net_state": m.net.state_dict(), **e0.norm_state(),
                         "k": k, "N": N, "d": d, "hidden": a.hidden, "depth": a.depth, "arch": a.arch, "nhead": a.nhead,
-                        "scsi": {o: getattr(a, o) for o in SCSI_OPTS},
-                        "lr_outer": m.lr_outer,
-                        "gen_state": m.gen.get_state(), "dgen_state": m.dgen.get_state(), "outer_gen_state": g.get_state()},
+                        "scsi": {o: getattr(a, o) for o in SCSI_OPTS}},
                        f"{a.out_dir}/{stem}_k{k}.pt")
             last[0] = k
 
-    resume_kwargs = {}
-    if resume_ckpt is not None:
-        resume_kwargs["resume"] = {"net_state": resume_ckpt["net_state"], "ema_state": resume_ckpt["state"],
-                                    "norm": {k: resume_ckpt[k] for k in NORM_KEYS[cfg.model.head]},
-                                    "gen_state": resume_ckpt.get("gen_state"), "dgen_state": resume_ckpt.get("dgen_state"),
-                                    "start_k": resume_ckpt["k"]}
-
     t0 = time.time()
-    model.fit(Ce_tr, callback=cb, infinite_batch=a.m_inf if infinite else None, **resume_kwargs)
+    init = None if ck0 is None else {"net_state": ck0.get("net_state", ck0["state"]), "ema_state": ck0["state"],
+                                     "norm": {k: ck0[k] for k in NORM_KEYS[cfg.model.head]}, "k": ck0["k"]}
+    last[0] = None if ck0 is None else ck0["k"]
+    model.fit(Ce_tr, callback=cb, infinite_batch=a.m_inf if infinite else None, init=init)
     # _model.pt: the EMA net of best_k, the last checkpoint
     best_k = last[0]
     zb = torch.load(f"{a.out_dir}/{stem}_k{best_k}.pt", map_location="cpu")
     torch.save({"state": zb["state"], **{k: zb[k] for k in NORM_KEYS[cfg.model.head]}, "k": zb["k"], "N": zb["N"], "d": zb["d"],
                 "hidden": zb["hidden"], "depth": zb["depth"], "arch": zb["arch"], "nhead": zb["nhead"], "scsi": zb.get("scsi", {})},
                f"{a.out_dir}/{stem}_model.pt")
-    # best_k, training time, M, N, d and the seed, which the evaluation reads to rebuild the training ensemble (IW-ML);
-    # a resumed run keeps the other fields of its _train.json
-    tr_path = f"{a.out_dir}/{stem}_train.json"
-    tr = json.load(open(tr_path)) if resume_ckpt is not None and os.path.exists(tr_path) else {}
-    tr.update({"best_k": best_k, "fit_sec": time.time() - t0, "M": toy.M, "N": N, "d": d, "seed": a.seed})
-    json.dump(tr, open(tr_path, "w"), indent=1)
+    # best_k, training time, M, N, d and the seed, which the evaluation reads to rebuild the training ensemble (IW-ML)
+    tr = {"best_k": best_k, "fit_sec": time.time() - t0, "M": toy.M, "N": N, "d": d, "seed": a.seed}
+    if ck0 is not None:
+        tr["warm_start"] = {"from": a.init_from, "k": ck0["k"], "stream_seed": stream_seed}
+    json.dump(tr, open(f"{a.out_dir}/{stem}_train.json", "w"), indent=1)
     print(f"{stem}: best_k = {best_k} (the last checkpoint)  fit {time.time()-t0:.0f}s")

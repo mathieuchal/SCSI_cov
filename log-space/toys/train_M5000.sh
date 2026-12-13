@@ -1,7 +1,7 @@
 #!/bin/bash
 # Finite-data (M=5000) counterparts of the seven d=8 production runs: same toys (prior, N=40),
-# same architectures, one fixed training ensemble of M=5000 noisy Ce. One training stage only: k=0..700 with the cosine outer
-# lr (no constant-lr extension to k=1000). Training only (no evaluation). Outputs in results/toys_M=5000/, logs in
+# same architectures, one fixed training ensemble of M=5000 noisy Ce. One training stage: k=0..700 with the cosine outer
+# lr. Training only (no evaluation). Outputs in results/toys_M=5000/, logs in
 # ../logs/M=5000/. One run at a time.
 #
 #   bash train_M5000.sh        (from log-space/toys; master log ../logs/M=5000/train_M5000.log)

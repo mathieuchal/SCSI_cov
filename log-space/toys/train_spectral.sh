@@ -2,7 +2,7 @@
 # The two spectral-chart runs (charts.Spec: the conditional law of the eigenvalues, eigenvectors drawn given Ce), M=inf,
 # iw_ri_d8_inf and iso_diag_d8_inf (rotationally invariant priors), with the hyperparameters of the former spectra-space
 # runs (ARGS: Follmer SDE with sigma=1 and 50 steps, standardized head, MLP-4 w256, init raw, 2 threads):
-#   training     one stage each (cosine outer lr, no resume): iw_ri k=0..120, iso_diag k=0..240
+#   training     one stage each (cosine outer lr): iw_ri k=0..120, iso_diag k=0..240
 #   log-score    trajectory over every checkpoint at J=2e5, then best_k (the last checkpoint, as every M=inf run) at J=2e6
 #   W1           trajectory over every checkpoint and best_k
 # Tag spectral_follmer; outputs in results/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of

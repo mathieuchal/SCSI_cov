@@ -67,8 +67,7 @@ class TrainConfig:
     batch: int = 1024
     lr: float = 1e-3            # initial fit: cosine lr -> lr_end; outer refit k: from lr0_k (SCSI._outer_lr0)
     lr_end: float = 1e-4
-    lr_outer_floor_ratio: float = 0.02  # fresh run: lr0_k decays from lr*0.5 (k=1) to lr*0.5*ratio (k=n_outer)
-    resume_lr: float = 5e-5     # resumed run: constant lr0_k
+    lr_outer_floor_ratio: float = 0.02  # lr0_k decays by a cosine from lr*0.5 (first outer iteration) to lr*0.5*ratio (k=n_outer)
     ema: float = 0.999          # EMA of the network weights, used for sampling
     n_recon: int = 8            # posterior draws per observation per outer iteration (the bank)
     init: str = "raw"           # initial prior, a Gaussian in chart coordinates: 'raw' | 'deconv' (log chart only)
@@ -141,21 +140,17 @@ class SCSI:
         self.net: Drift | None = None
         self.ema_net: Drift | None = None
         self.hist: list[dict] = []
-        # outer lr-ceiling schedule of this fit() call, set in fit() -- see _outer_lr0; saved in the checkpoints.
-        self.lr_outer: dict | None = None
+        self.start_k = 0                                     # outer iterations already done (warm start: fit(init=...))
 
     def _outer_lr0(self, k: int) -> float:
-        """Ceiling lr of outer iteration k's own (inner) CosineAnnealingLR refit, from self.lr_outer:
-          resumed run: {"schedule": "const", "k_start": start_k+1, "k_end": n_outer, "lr": resume_lr} (warm restart);
-          fresh run:   {"schedule": "cosine", "k_start": 1, "k_end": n_outer, "lr_max": lr*0.5,
-                        "lr_min": lr*0.5*lr_outer_floor_ratio}, a cosine from lr_max (k=k_start) to lr_min (k=k_end)."""
-        o = self.lr_outer
-        if o["schedule"] == "const":
-            return o["lr"]
-        start_k, end_k, lr_max, lr_min = o["k_start"], o["k_end"], o["lr_max"], o["lr_min"]
-        if end_k <= start_k:
+        """ceiling lr of outer iteration k, from which its own (inner) cosine refit starts: a cosine from lr*0.5 (the
+        first outer iteration of this fit, start_k+1) to lr*0.5*lr_outer_floor_ratio (k=n_outer)"""
+        tr = self.cfg.train
+        lr_max, lr_min = tr.lr * 0.5, tr.lr * 0.5 * tr.lr_outer_floor_ratio
+        k0 = self.start_k + 1
+        if tr.n_outer <= k0:
             return lr_min
-        frac = min(max((k - start_k) / (end_k - start_k), 0.0), 1.0)
+        frac = min(max((k - k0) / (tr.n_outer - k0), 0.0), 1.0)
         return lr_min + 0.5 * (lr_max - lr_min) * (1 + math.cos(math.pi * frac))
 
     # ---- initial sampleable prior: Gaussian in chart coordinates, fitted to the observed Ye ---- #
@@ -260,7 +255,7 @@ class SCSI:
         return C.reshape(Ce.shape[0], n_draws, self.cfg.d, self.cfg.d).cpu()
 
     # ---- Algorithm 1 ---- #
-    def fit(self, Ce_obs, callback=None, infinite_batch: int | None = None, resume: dict | None = None):
+    def fit(self, Ce_obs, callback=None, infinite_batch: int | None = None, init: dict | None = None):
         """Ce_obs: either
              - a (M,d,d) tensor of recorded empirical covariances (finite-data mode, as before): the SAME
                ensemble is reconditioned on at every outer iteration, or
@@ -268,63 +263,45 @@ class SCSI:
                `infinite_batch` is drawn fresh at the E-step of *every* outer iteration (including the very
                first, used to fit the initial prior), instead of reusing one fixed observed set.
            `infinite_batch` is required (and only used) when Ce_obs is a callable.
-
-           resume: optional dict to continue a previous run instead of starting from the sampleable-prior
-           init -- {"net_state", "ema_state", "norm" (the head's statistics; or "mu", "sd" for the residual head),
-           "gen_state" (optional, this SCSI's own self.gen, CPU ByteTensor), "dgen_state" (optional), "start_k"}, as
-           saved by toy_train.py's checkpoint callback. The outer lr ceiling is then held at train.resume_lr. Skips
-           _fit_init_prior and the step-1 fit entirely; the outer loop resumes at start_k+1. The network architecture
-           must already match cfg (the caller constructs SCSI(cfg) accordingly)."""
+           callback(self, k), if given, is called after the initial fit (k=0) and after each outer iteration k.
+           init: warm start from a checkpoint, {"net_state", "ema_state", "norm", "k"}: the networks are loaded instead
+           of the initial prior and its fit, and the outer iterations run from k+1 to n_outer (the outer lr cosine
+           restarts over them; the random streams are new, so this is not the continuation of the original run)."""
         cfg, S, tr = self.cfg, self.S, self.cfg.train
         infinite = callable(Ce_obs)
-        if resume is not None:
-            if not infinite:
-                Ce_cur = Ce_obs.to(DT).to(self.device)                       # finite data: needed by the loop below
-            norm = resume.get("norm") or {"mu": resume["mu"], "sd": resume["sd"]}
-            norm = {k: v.to(self.device) for k, v in norm.items()}
-            self.net = self.make_net(norm)
-            self.net.load_state_dict(resume["net_state"])
-            self.ema_net = self.make_net(norm)
-            self.ema_net.load_state_dict(resume["ema_state"])
-            self.ema_net.eval()
-            for q in self.ema_net.parameters():
-                q.requires_grad_(False)
-            if resume.get("gen_state") is not None:
-                self.gen.set_state(resume["gen_state"])                      # CPU ByteTensor; self.gen is always CPU
-            if resume.get("dgen_state") is not None:
-                self.dgen.set_state(resume["dgen_state"].cpu())     # device generator (absent in old checkpoints)
-            start_k = resume["start_k"]
-            self.lr_outer = {"schedule": "const", "k_start": start_k + 1, "k_end": tr.n_outer, "lr": tr.resume_lr}
+        if infinite:
+            assert infinite_batch is not None, "infinite_batch is needed when Ce_obs is a sampler"
+            Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)
         else:
-            self.lr_outer = {"schedule": "cosine", "k_start": 1, "k_end": tr.n_outer,
-                             "lr_max": tr.lr * 0.5, "lr_min": tr.lr * 0.5 * tr.lr_outer_floor_ratio}
-            if infinite:
-                assert infinite_batch is not None, "infinite_batch is needed when Ce_obs is a sampler"
-                Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)
-            else:
-                Ce_cur = Ce_obs.to(DT).to(self.device)
+            Ce_cur = Ce_obs.to(DT).to(self.device)
+        if init is None:
             Ye = S.condition(Ce_cur, cfg.chart.eps0)
             self._fit_init_prior(Ye)
             pool0 = S.pool(self._sample_init_prior(cfg.train.pool_init))
-            # normalisation stats for the network (residual head: fixed for the whole run)
-            norm = self._norm_stats(Ye, pool0[0])
-            self.net = self.make_net(norm)
-            self.net.train()
-            self.ema_net = self.make_net(norm)
+            norm = self._norm_stats(Ye, pool0[0])        # normalisation stats of the network's head
+        else:
+            norm = {k: v.to(self.device) for k, v in init["norm"].items()}
+        self.net = self.make_net(norm)
+        self.ema_net = self.make_net(norm)
+        if init is None:
             self.ema_net.load_state_dict(self.net.state_dict())
-            self.ema_net.eval()
-            for q in self.ema_net.parameters():
-                q.requires_grad_(False)
+        else:
+            self.net.load_state_dict(init["net_state"]); self.ema_net.load_state_dict(init["ema_state"])
+        self.net.train()
+        self.ema_net.eval()
+        for q in self.ema_net.parameters():
+            q.requires_grad_(False)
 
+        if init is None:
             # step 1: initialise with the sampleable prior pi_0
             loss, dt = self._fit(self._pool_sampler(pool0), cfg.train.steps_first, cfg.train.lr, cfg.train.lr_end)
             self._log(0, loss, dt, note="init prior")
             if callback:
                 callback(self, 0)
-            start_k = 0
+        self.start_k = 0 if init is None else init["k"]
 
         # steps 2-3: reconstruct at recorded observations, re-corrupt, refit
-        for k in range(start_k + 1, cfg.train.n_outer + 1):
+        for k in range(self.start_k + 1, cfg.train.n_outer + 1):
             t0 = time.time()
             if infinite:
                 Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)       # brand-new (C, Ce) ensemble this E-step
