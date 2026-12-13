@@ -45,11 +45,8 @@ def mc_logscore(Ce_val, N, Cs, device, chunk=50000):
 def iw_exact_logscore(Ce_val, Ce_cal, N, nu0, Psi0):
     """Closed-form log p(Ce_val | Ce_cal) under an IW(nu0, Psi0) prior, on wishart_logscore's scale (i.e. dropping
     the same C-independent terms (N-d-1)/2 log|S| - Nd/2 log 2 - log Gamma_d(N/2), S = N Ce_val)."""
-    #Data dimension
     d = Ce_val.shape[-1]
-    #Validation and Calibration pairs
     Ce_val, Ce_cal = Ce_val.to(DT), Ce_cal.to(DT)
-    #Posterior parameters
     nu, Psi = nu0 + N, Psi0.to(Ce_cal.device, DT) + N * Ce_cal
     ld_S = torch.linalg.slogdet(N * Ce_val)[1]
     return (iw_marginal_logpdf(Ce_val, N, nu, Psi) - (N - d - 1) / 2 * ld_S + N * d / 2 * math.log(2.0)

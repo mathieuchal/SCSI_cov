@@ -31,7 +31,9 @@ def wmean(dicts, w):
     return {lv: float(np.average([d[lv] for d in dicts], weights=w)) for lv in dicts[0]}
 
 
-# ------------------------------------------------------------------ next window (eeg_exp.py)
+# ------------------------------------------------------------------------------------------------ #
+# next window (eeg_exp.py)
+# ------------------------------------------------------------------------------------------------ #
 R = [L(f"results/{RP}_cv{K}f{f}_wide_results.json") for f in range(K)]
 A = [np.load(f"results/{RP}_cv{K}f{f}_wide_arrays.npz", allow_pickle=True) for f in range(K)]
 w = [r["n_test_subjects"] for r in R]
@@ -48,7 +50,10 @@ for i, n in enumerate(names):
                         "coverage": None if cov[0] is None else wmean(cov, w)}
 json.dump(nw, open(f"results/{RP}_cv{K}_nextwindow.json", "w"), indent=1)
 
-# ------------------------------------------------------------------ split half (eeg_exp2.py)
+
+# ------------------------------------------------------------------------------------------------ #
+# split half (eeg_exp2.py)
+# ------------------------------------------------------------------------------------------------ #
 S, SA = [], []
 for f in range(K):
     k = R[f]["kbest"]
@@ -69,7 +74,10 @@ for fn in S[0]["functional"]:
     sh["functional"][fn] = {n: {"cov": wmean([s["functional"][fn][n]["cov"] for s in S], w2)} for n in sn}
 json.dump(sh, open(f"results/{RP}_cv{K}_splithalf.json", "w"), indent=1)
 
-# ------------------------------------------------------------------ summary
+
+# ------------------------------------------------------------------------------------------------ #
+# summary
+# ------------------------------------------------------------------------------------------------ #
 print(f"next window: {nw['n_test_subjects']} subjects, {nw['n_test_cases']} cases; split-half: {sh['n_test_subjects']} subjects, {sh['n_cases']} cases")
 print(f"{'method':28s} {'gain next-window':>24s} {'gain split-half':>24s} {'cov80 NW':>8s} {'dir cov80 SH':>12s}")
 for n in sn:

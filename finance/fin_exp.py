@@ -228,6 +228,7 @@ def calibrate_neff(rng):
             best = sc
     return best, table
 
+
 def block_scores(Cs, Rf, Fwd, nu, NfE):
     """per case and per draw, log-densities of a block of draws Cs (M,B,d,d): Student-t and Gaussian daily (M,B,T), and
     the tempered (N_forward) Wishart log-score of the forward window (M,B), with the constants of backend.scores'
@@ -274,6 +275,7 @@ N = max(int(round(NW * scale)), d + 2); scale_f = scale if args.neff_scale_fwd i
 NfE = max(int(round(NF * scale_f)), d if args.nfe_min is None else args.nfe_min)
 print(f"N_eff scale = {scale}  ->  N = {N} (window {NW}), N_forward = {NfE};  N/d = {N/d:.1f}")
 
+
 # ------------------------------------------------------------------------------------------------ #
 # folds
 # ------------------------------------------------------------------------------------------------ #
@@ -301,15 +303,12 @@ fac_store = {k: [] for k in ('pm_post', 'pm_plug', 'nm_mean', 'nm_sd')}    # per
 diag_out = {}
 for fi, (y0, y1) in enumerate(fold_bounds):
     t0 = time.time()
-    #Training and test end time
     tr_end, te_end = first_idx(y0), min(first_idx(y1), T)
     frng = np.random.default_rng(args.seed + 10 * fi)
     val_start = max(tr_end - int(round(args.val_years * 252)), NW)
-    #Training covariance matrices
     Ce_tr = train_tasks(val_start, frng)
     print(f"\n=== fold {fi}: train < {y0}, test {y0}-{y1-1}:  M={len(Ce_tr)} training covariances "
           f"(last {args.val_years:.0f}y before cutoff held out for validation)", flush=True)
-    #
     baskets, ends = test_paths(tr_end, te_end, frng)
     Cal, Fwd, meta = make_cases(baskets, ends)
     print(f"    test cases: {len(Cal)}", flush=True)
@@ -453,7 +452,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
                                   J, J_DRAWS, args.block)
     print(f"    sampling done ({time.time()-t0:.0f}s total)", flush=True)
 
-    # ---- estimators ------------------------------------------------------------------------- #
+    # ---- estimators ---- #
     fam = pca_factor_family(Cal)
     lcal = torch.linalg.eigvalsh(Cal)
     K_gd = gd_K(lcal, N)
@@ -513,10 +512,6 @@ for fi, (y0, y1) in enumerate(fold_bounds):
         pit, _, _ = directional_pit(Fwd, NfE, Cs, dirs, gen=torch.Generator(device=dev).manual_seed(9))
         pit_store[nm].append(pit.cpu().numpy())
 
-
-    # What does he do here????
-
-
     # per-case posterior over "how many factors are meaningful" (population eigenvalue > 3 x median): P(factor k meaningful) and
     # the mean / sd of the number of meaningful factors across posterior draws; plug-in = same rule on the sample spectrum
     ev_all = safe_eigvalsh(D_si).flip(-1)
@@ -543,6 +538,7 @@ for fi, (y0, y1) in enumerate(fold_bounds):
         plug_share=(l_plug / l_plug.sum(-1, keepdim=True))[:, :4].cpu().numpy()))
     print(f"    fold done in {time.time()-t0:.0f}s", flush=True)
 
+
 # ------------------------------------------------------------------------------------------------ #
 # summary
 # ------------------------------------------------------------------------------------------------ #
@@ -567,6 +563,8 @@ for n_ in names:
 Kg, Kp, Kiw = np.concatenate(Ks["GD"]), np.concatenate(Ks["post"]), np.concatenate(Ks["postIW"])
 results["K"] = {"GD_mean": float(Kg.mean()), "post_mean": float(Kp.mean()), "postIW_mean": float(Kiw.mean()),
                 "GD_hist": np.bincount(Kg, minlength=d + 1).tolist(), "post_hist": np.bincount(Kp, minlength=d + 1).tolist()}
+
+
 # stability: month-to-month change of K along each path
 def flips(K):
     ch = []
@@ -576,6 +574,8 @@ def flips(K):
             k = K[m][np.argsort(meta_all[m, 1])]
             ch.append(np.abs(np.diff(k)).mean() if len(k) > 1 else 0)
     return float(np.mean(ch))
+
+
 results["K"]["GD_mean_abs_change"] = flips(Kg); results["K"]["post_mean_abs_change"] = flips(Kp)
 print(f"\nK selected: GD mean={Kg.mean():.2f} (|dK|/month={results['K']['GD_mean_abs_change']:.2f}) ; "
       f"Bayes(SC-SI) mean={Kp.mean():.2f} (|dK|/month={results['K']['post_mean_abs_change']:.2f}) ; Bayes(IW) mean={Kiw.mean():.2f}")

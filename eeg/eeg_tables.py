@@ -75,7 +75,9 @@ def cis(ind, s, lv, B_):
     return out
 
 
-# ------------------------------------------------------------------ 80% coverage with CIs, all statistics (JSON)
+# ------------------------------------------------------------------------------------------------ #
+# 80% coverage with CIs, all statistics (JSON)
+# ------------------------------------------------------------------------------------------------ #
 rng = np.random.default_rng(0)                  # one resample set per statistic, drawn in STATS order
 C80, BOOT = {}, {}
 for lab, pat, s in STATS:
@@ -90,13 +92,20 @@ CDIR = {lv: cis(indicators("dir|{}", lv), sub, lv, BOOT["dir. var."]) for lv in 
 # point coverages of every statistic at every level (for the Delta table)
 COV = {lv: {lab: {m: v.mean() for m, v in indicators(pat, lv).items()} for lab, pat, _ in STATS} for lv in LEVELS}
 
-# ------------------------------------------------------------------ LaTeX
+
+# ------------------------------------------------------------------------------------------------ #
+# LaTeX
+# ------------------------------------------------------------------------------------------------ #
 f3 = lambda x: f"{x:.3f}".replace("0.", ".", 1)
 s3 = lambda x: ("$-" if x < 0 else "$+") + f"{abs(x):.3f}".replace("0.", ".", 1) + "$"
 c3 = lambda t: f"{f3(t[0])} {{\\scriptsize[{f3(t[1])},{f3(t[2])}]}}"
 m3 = lambda t: f"{s3(t[0])} {{\\scriptsize[{s3(t[1])},{s3(t[2])}]}}"
+
+
 def f2(x):
     s = f"{abs(x):.2f}"; return (r"\textminus" if x < 0 and s != "0.00" else "") + s
+
+
 bold = lambda txt, on: rf"\textbf{{{txt.split(' ')[0]}}} " + " ".join(txt.split(" ")[1:]) if on else txt
 SRC = f"% Source: per-case PITs in results/{SP}_cv{K}f*_wide_splithalf_k*_arrays.npz (written by eeg_tables.py)"
 NS = len(np.unique(sub))
@@ -145,7 +154,10 @@ T.append("\n".join([
     r"\label{tab:eeg_cov_delta}", r"\scriptsize", r"\setlength{\tabcolsep}{3pt}", r"\resizebox{\linewidth}{!}{%",
     r"\begin{tabular}{lcccccc}", r"\toprule", "baseline $b$ & " + HEAD_S + r" \\", r"\midrule", *rows, r"\bottomrule", r"\end{tabular}}", r"\end{table}"]))
 
-# ------------------------------------------------------------------ log-score gains (panel (a) of fig_eeg)
+
+# ------------------------------------------------------------------------------------------------ #
+# log-score gains (panel (a) of fig_eeg)
+# ------------------------------------------------------------------------------------------------ #
 nw = json.load(open(f"results/{RP}_cv{K}_nextwindow.json")); sh = json.load(open(f"results/{RP}_cv{K}_splithalf.json"))
 s2 = lambda x: ("$-" if x < 0 else "$+") + f"{abs(x):.2f}$"
 g2 = lambda m, lo, hi, on: (rf"$\mathbf{{{s2(m)[1:-1]}}}$" if on else s2(m)) + rf" {{\scriptsize[{s2(lo)},{s2(hi)}]}}"
@@ -163,17 +175,24 @@ T.append("\n".join([
     r"\label{tab:eeg_logscore}", r"\small", r"\begin{tabular}{lcc}", r"\toprule", r" & next window & split-half \\", r"\midrule",
     *rows, r"\bottomrule", r"\end{tabular}", r"\end{table}"]))
 
-# ------------------------------------------------------------------ classification (panel (c) of fig_eeg)
+
+# ------------------------------------------------------------------------------------------------ #
+# classification (panel (c) of fig_eeg)
+# ------------------------------------------------------------------------------------------------ #
 cl = json.load(open(f"results/{RP}_cv{K}_wide_classification.json")); P, D = cl["pooled"], cl["methods"]
 CT = {"sample cov.": "Sample cov.", "OAS": "OAS", "LW-NLS": "LW-NLS", "BBP-RIE": "BBP-RIE",
       "IW-ML (SCM-trained LR)": "IW-ML, SCM-trained LR", "IW-ML": "IW-ML", "SC-SI (SCM-trained LR)": r"SC-SI, SCM-trained LR", "SC-SI": "SC-SI (ours)"}
 CM = [m for m in CT if m in P]
 best = {k: (max if k.startswith("acc") else min)(CM, key=lambda m: P[m][k]) for k in ("acc", "acc80", "acc50", "nll", "ece")}
 cell = lambda m, k: (rf"\textbf{{{f3(P[m][k])}}}" if best[k] == m else f3(P[m][k]))
+
+
 def diff(m):
     if m not in D: return "-- & -- & --"
     d = D[m]; a, n = d["acc_diff"], d["nll_diff"]
     return f"{m3(a)} & {m3(n)} & {d['wilcoxon_p']:.2g}"
+
+
 rows = [f"{CT[m]:22s} & " + " & ".join(cell(m, k) for k in ("acc", "acc80", "acc50", "nll", "ece")) + f" & {diff(m)}" + r" \\" for m in CM]
 T.append("\n".join([
     f"% Eyes open vs closed, logistic regression on tangent features; {K}-fold CV pooled over {cl['n_subjects']} subjects ({cl['n_windows']} windows).",

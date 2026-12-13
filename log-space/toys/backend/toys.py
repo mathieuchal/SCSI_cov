@@ -122,6 +122,8 @@ class HMCToy(Toy):
 
 
 class IWToy(Toy):
+    """C ~ IW(nu0 = d + 1 + kappa0, Psi0 = kappa0 C0), conjugate: the reference posterior is exact. kind 'ri': C0 = I
+    (rotationally invariant), 'nonri': a fixed rotated geometric spectrum (condition number 16)."""
     exact = True
 
     def __init__(self, name, d, N, M, kind, kappa0):
@@ -137,7 +139,6 @@ class IWToy(Toy):
         self.C0, self.Psi0 = C0, kappa0 * C0
 
     def sample_prior(self, n, gen=None):
-        """ Sample Inverse Wishart prior"""
         return sample_iw(self.nu0, self.Psi0, n, gen)
 
     def ref_posterior(self, Ce, n_draws, gen=None):
@@ -146,8 +147,9 @@ class IWToy(Toy):
         return sample_iw(self.nu0 + self.N, B, M * n_draws, gen).reshape(M, n_draws, self.d, self.d)
 
 
-# --------------------------------------------------------------------------------------------- #
 class FactorToy(HMCToy):
+    """C = B B^T + diag(psi) with K = 2 factors: B[:, 0] ~ N(m1, s1^2), B[:, 1] ~ N(0, s2^2), log psi ~ N(lpsi_mean,
+    lpsi_sd^2), i.i.d. per row; the reference posterior is sampled by HMC on u = [B, log psi]."""
 
     def __init__(self, name, d, N, M, m1=1.0, s1=0.3, s2=0.6, lpsi_mean=math.log(0.4), lpsi_sd=0.4):
         self.name, self.d, self.N, self.M, self.K = name, d, N, M, 2
@@ -197,9 +199,9 @@ class FactorToy(HMCToy):
         return torch.where(bad, torch.full_like(out, float("inf")), out)
 
 
-# --------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # helpers of the HeteroskedasticToy and IsoDiagToy priors and samplers
-# --------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def cholesky_qr(G: torch.Tensor, eps: float = 1e-7) -> torch.Tensor:
     """(..., p, r) with p >= r -> (..., p, r) with orthonormal columns."""
     G64 = G.to(torch.float64)
@@ -356,14 +358,10 @@ class AR1Toy(Toy):
         return self.C_from_rho(rho_draws)                             # (M, n_draws, p, p)
 
 
-# --------------------------------------------------------------------------- #
-# HeteroskedasticToy: C = F F^T + diag(d) -- F (p x r) unconstrained Gaussian, columns
-# independently rescaled by a loading-strength ~ Uniform(scale_min,scale_max); d ~
-# Uniform(d_min,d_max) idiosyncratic. No orthogonality constraint on F (unlike IsoDiag's
-# U), so plain HMC on a single flat unconstrained parameter vector is exact.
-# --------------------------------------------------------------------------- #
-
 class HeteroskedasticToy(HMCToy):
+    """C = F F^T + diag(d): F (p x r) unconstrained Gaussian, its columns rescaled by a loading strength ~
+    Uniform(scale_min, scale_max); d ~ Uniform(d_min, d_max) idiosyncratic. No orthogonality constraint on F (unlike
+    IsoDiag's U), so plain HMC on a single flat unconstrained parameter vector is exact."""
     eps_init, eps_min = 0.02, 1e-4                                    # HMC step size: start and floor
 
     def __init__(self, name, p, N, M, r=5, scale_min=1.0, scale_max=4.0, d_min=0.5, d_max=5.0):
@@ -416,7 +414,6 @@ class HeteroskedasticToy(HMCToy):
         return wishart_nll(self.C_from(u), self.N, Ce) - self.log_prior(u)
 
 
-# --------------------------------------------------------------------------------------------- #
 class DiagToy(HMCToy):
     """C = diag(exp(u)), u ~ N(lmean, lstd^2) i.i.d. per component -- the simplest non-trivial toy: no loading
     matrix, no orthogonal group, flat HMC over p unconstrained log-variances only. Ce = wishart_channel(C, N, .)

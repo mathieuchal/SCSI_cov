@@ -50,6 +50,7 @@ TAG = f"eeg_w{args.win}_s{args.seed}_k{args.kappa}_e{args.neff_scale}{args.tag}"
 OUT = TAG + ("" if args.force_k is None else f"_k{args.force_k}")     # result files; checkpoints/val curves stay under TAG
 os.makedirs("results", exist_ok=True)
 
+
 # ------------------------------------------------------------------------------------------------ #
 # data, effective N, subject split
 # ------------------------------------------------------------------------------------------------ #
@@ -159,6 +160,7 @@ model.ema_net = _load_ckpt(f"{ck_dir}/k{kbest}.pt")
 iw = IWPrior(Ce_train, N, iters=800)
 print(f"IW baseline fitted by marginal likelihood: nu0={iw.nu0:.2f}, trace(Psi0)/(nu0-d-1)={float(iw.Psi0.trace())/(iw.nu0-d-1):.2f}")
 
+
 # ------------------------------------------------------------------------------------------------ #
 # test cases: predictive scores + calibration of directional variances
 # ------------------------------------------------------------------------------------------------ #
@@ -231,6 +233,7 @@ for name, r in results["methods"].items():
           f"gain={r['gain_vs_scm']:+.3f} [{r['gain_ci'][0]:+.3f},{r['gain_ci'][1]:+.3f}]   cov(50/80/95)="
           + ("-" if r["coverage"] is None else "/".join(f"{v:.3f}" for v in r["coverage"].values())))
 
+
 # ------------------------------------------------------------------------------------------------ #
 # point-estimation sanity check: distance to long-run proxy
 # ------------------------------------------------------------------------------------------------ #
@@ -251,6 +254,7 @@ for name, Ch in pt.items():
     ai = airm_distance(Ch, Cref_full).cpu().numpy()
     results["point"][name] = {"stein": bootstrap_ci(st, subj_id), "airm": bootstrap_ci(ai, subj_id)}
     print(f"{name:26s} Stein loss={st.mean():.3f}  AIRM to long-run={ai.mean():.3f}")
+
 
 # ------------------------------------------------------------------------------------------------ #
 # uncertainty on a nonlinear functional: eyes-open vs eyes-closed Riemannian distance, per window pair
@@ -297,6 +301,7 @@ def dist_experiment():
 print("\n=== open-vs-closed Riemannian distance (reference = leave-window-out run averages) ===")
 results["distance"], Ddist, ref_dist, sub_dist, rows_dist = dist_experiment()
 
+
 # ------------------------------------------------------------------------------------------------ #
 # downstream decision: eyes open vs closed from a single window, plug-in vs posterior averaging
 # ------------------------------------------------------------------------------------------------ #
@@ -321,14 +326,22 @@ gen3 = torch.Generator(device=dev).manual_seed(5)
 te_draws = scsi_draws(te_C, Jc, gen=gen3)                    # (M,Jc,d,d)
 tr_draws = scsi_draws(tr_C, 4, gen=gen3)                     # 4 draws per training window
 scaler = StandardScaler().fit(feats(tr_C))
+
+
 def fit_lr(X, y, C=1.0):
     return LogisticRegression(C=C, max_iter=2000).fit(scaler.transform(X), y)
+
+
 lrA = fit_lr(feats(tr_C), tr_y)
 lrB = fit_lr(feats(tr_draws.reshape(-1, d, d)), np.repeat(tr_y, 4))
+
+
 def bma(lr, draws):
     M_, J_ = draws.shape[:2]
     p = lr.predict_proba(scaler.transform(feats(draws.reshape(-1, d, d))))[:, 1]
     return p.reshape(M_, J_).mean(1)
+
+
 prob = {"SCM -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(te_C)))[:, 1],
         "OAS -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(oas_shrink(te_C, N))))[:, 1],
         "NLS -> LR (plug-in)": lrA.predict_proba(scaler.transform(feats(nls_shrink(te_C, N))))[:, 1],

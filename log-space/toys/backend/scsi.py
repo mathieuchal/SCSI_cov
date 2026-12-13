@@ -228,7 +228,6 @@ class SCSI:
                 continue
             opt.step()
             sched.step()
-            #Update EMA net
             with torch.no_grad():
                 for pe, pn in zip(ema.parameters(), net.parameters()):
                     pe.mul_(cfg.train.ema).add_(pn.detach(), alpha=1 - cfg.train.ema)
@@ -281,16 +280,13 @@ class SCSI:
         if resume is not None:
             if not infinite:
                 Ce_cur = Ce_obs.to(DT).to(self.device)                       # finite data: needed by the loop below
-            #Normalizations statistics
             norm = resume.get("norm") or {"mu": resume["mu"], "sd": resume["sd"]}
             norm = {k: v.to(self.device) for k, v in norm.items()}
-            #Load module
             self.net = self.make_net(norm)
             self.net.load_state_dict(resume["net_state"])
             self.ema_net = self.make_net(norm)
             self.ema_net.load_state_dict(resume["ema_state"])
             self.ema_net.eval()
-            #Stop-grad operator
             for q in self.ema_net.parameters():
                 q.requires_grad_(False)
             if resume.get("gen_state") is not None:
@@ -307,13 +303,10 @@ class SCSI:
                 Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)
             else:
                 Ce_cur = Ce_obs.to(DT).to(self.device)
-            #Encode observation matrices
             Ye = S.condition(Ce_cur, cfg.chart.eps0)
-            #Fit an initial prior and draw its pool of training targets (Y, clean state)
             self._fit_init_prior(Ye)
             pool0 = S.pool(self._sample_init_prior(cfg.train.pool_init))
             # normalisation stats for the network (residual head: fixed for the whole run)
-            #Define neural network
             norm = self._norm_stats(Ye, pool0[0])
             self.net = self.make_net(norm)
             self.net.train()
@@ -333,11 +326,8 @@ class SCSI:
         # steps 2-3: reconstruct at recorded observations, re-corrupt, refit
         for k in range(start_k + 1, cfg.train.n_outer + 1):
             t0 = time.time()
-            
-            #Renew the observed matrices
             if infinite:
                 Ce_cur = Ce_obs(infinite_batch).to(DT).to(self.device)       # brand-new (C, Ce) ensemble this E-step
-            #Sample clean posterior draws
             bank = S.bank(self._draw(Ce_cur, cfg.train.n_recon))                   # clean targets (Y, state), (M*R,...)
             if cfg.model.head == "standardized" and cfg.train.refresh_every and k % cfg.train.refresh_every == 0:
                 norm = self._norm_stats(S.condition(Ce_cur, cfg.chart.eps0), bank[0])
@@ -347,7 +337,6 @@ class SCSI:
             lr1_k = lr0_k * (tr.lr_end / tr.lr)          # the inner ceiling:floor ratio of the initial fit
             loss, dt = self._fit(self._pool_sampler(bank), cfg.train.steps_outer, lr0_k, lr1_k)
 
-            #Log data
             note = f"bank={bank[0].shape[0]} lr0={lr0_k:.1e}" + (" [fresh]" if infinite else "")
             self._log(k, loss, dt + t_rec, note=note)
             if callback:
@@ -372,7 +361,6 @@ class SCSI:
                 "velocity_loc": R.mean(0), "velocity_scale": R.std(0).clamp_min(0.08)}
 
     def _log(self, k, loss, dt, note=""):
-        """Log training metrics"""
         self.hist.append(dict(k=k, loss=loss, sec=dt))
         if self.cfg.verbose:
             print(f"  [SCSI] outer {k}: loss={loss:.4f}  ({dt:.0f}s)  {note}", flush=True)

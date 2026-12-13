@@ -6,33 +6,31 @@ from backend.scsi import SCSI, SCSIConfig
 from backend.model import NORM_KEYS
 
 
-
 def checkpoints(R, stem, ks):
-    """Retrieve all checkpoints in folder R. checkpoints {R}/{stem}_k{k}.pt on disk among ks: 'grid' (paths.GRID), 'all', 'best' (none: only best_k, which the
+    """checkpoints {R}/{stem}_k{k}.pt on disk among ks: 'grid' (paths.GRID), 'all', 'best' (none: only best_k, which the
     callers add), or a comma list"""
     if ks == "best":
         return []
-    on_disk=set()
+    on_disk = set()
     for f in os.listdir(R):
-        #Browse through files in directory
-        m= re.fullmatch(rf"{re.escape(stem)}_k(\d+)\.pt", f)
+        m = re.fullmatch(rf"{re.escape(stem)}_k(\d+)\.pt", f)
         if m:
             on_disk.add(int(m.group(1)))
-    if ks=="grid":
-        wanted=set(paths.GRID)
-    elif ks=="all":
+    if ks == "grid":
+        wanted = set(paths.GRID)
+    elif ks == "all":
         return sorted(on_disk)
     else:
-        wanted={int(k) for k in ks.split(",")}
+        wanted = {int(k) for k in ks.split(",")}
     return sorted(wanted & on_disk)
 
 
 def select_toys(toys, regime):
-    """Select toys """
+    """the comma list toys, or (None) the toys of the data regime with a production run on disk"""
     if toys:
         return toys.split(",")
     R = paths.res_dir(regime)
-    toys_selected=[]
+    toys_selected = []
     for t, g in paths.tags(regime).items():
         if os.path.exists(f"{R}/{t}_{g}_train.json"):
             toys_selected.append(t)
@@ -40,11 +38,8 @@ def select_toys(toys, regime):
 
 
 def load_scsi(toy, path, threads=2):
-    """Load a SCSI object from a toy object.
-        Args:
-            toy: Toy object you want to load.
-            path: path to the run checkpoint.
-    """
+    """SC-SI model of the checkpoint at path, for toy (EMA drift net; architecture, chart and sampler options from the
+    checkpoint) -> (model, k)"""
     z = torch.load(path, map_location="cpu")
     cfg = SCSIConfig.from_flat(N=toy.N, d=toy.d, threads=threads, hidden=z.get("hidden", 256), depth=z.get("depth", 4),
                                arch=z.get("arch", "mlp"), nhead=z.get("nhead", 8), **z.get("scsi", {}))

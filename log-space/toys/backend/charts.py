@@ -50,9 +50,7 @@ class Sym(Chart):
     """svec / logm helpers for a fixed dimension d."""
 
     def __init__(self, d: int, device=None):
-        #Data dimension
         self.d = d
-        #
         self.p = d * (d + 1) // 2
         device = torch.device(device) if device is not None else torch.device("cpu")
         self.device = device
@@ -72,13 +70,11 @@ class Sym(Chart):
 
     @staticmethod
     def logm(C: torch.Tensor) -> torch.Tensor:
-        """Matrix logarithm"""
         w, V = torch.linalg.eigh(C)
         return (V * torch.log(w.clamp_min(1e-300)).unsqueeze(-2)) @ V.transpose(-1, -2)
 
     @staticmethod
     def expm(S: torch.Tensor) -> torch.Tensor:
-        """Matrix exponential"""
         w, V = torch.linalg.eigh(S)
         return (V * torch.exp(w).unsqueeze(-2)) @ V.transpose(-1, -2)
 
@@ -168,7 +164,6 @@ class Chol(Chart):
         Sigma = self.canonicalize(self.unflatten(Y.to(DT)))
         return self.flatten(Sigma), Sigma
 
-
     def to_matrix(self, Y: torch.Tensor, Ce=None, n_draws=1, gen=None) -> torch.Tensor:
         return self.decode(Y)
 
@@ -208,7 +203,6 @@ class Spec(Chart):
     def pool(self, Y: torch.Tensor):
         lam = torch.exp(Y.to(DT)).clamp_min(1e-10)
         return torch.log(lam), lam
-
 
     def to_matrix(self, Y: torch.Tensor, Ce: torch.Tensor, n_draws: int = 1, gen=None) -> torch.Tensor:
         """Y (M*n_draws, d) log-eigenvalue draws, Ce (M, d, d) their observations -> (M*n_draws, d, d)"""

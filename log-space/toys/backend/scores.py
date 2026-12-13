@@ -12,9 +12,9 @@ import torch
 from .linalg import DT, wishart_channel, safe_eigvalsh
 
 
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # log-scores
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def wishart_logscore(Cval, N, C):
     """log p(Cval | C) up to terms not depending on C:  -N/2 [ tr(C^-1 Cval) + log det C ].
     Cval: (M,d,d); C: (M,d,d) or (M,J,d,d) -> (M,) or (M,J)."""
@@ -31,10 +31,10 @@ def posterior_predictive_logscore(Cval, N, Cs, chunk=None, with_ess=False):
     if chunk is None:
         s = wishart_logscore(Cval, N, Cs)
     else:
-        s=[]
+        s = []
         for j in range(0, J, chunk):
-            s.append(wishart_logscore(Cval, N, Cs[:, j:j+chunk].to(Cval.device, DT)))
-        s=torch.cat(s, dim=1)
+            s.append(wishart_logscore(Cval, N, Cs[:, j:j + chunk].to(Cval.device, DT)))
+        s = torch.cat(s, dim=1)
     lse = torch.logsumexp(s, dim=1)
     if with_ess:
         return lse - math.log(J), torch.exp(2 * lse - torch.logsumexp(2 * s, dim=1))
@@ -80,20 +80,16 @@ def daily_logscore(Rf, Cs, nu=None, chunk=64):
     return torch.cat(out)
 
 
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # calibration
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def directional_pit(Cval, N, C_draws, dirs, gen=None):
     """PIT of observed v^T Cval v under the predictive law (draw C, then Wishart(N) noise).
-    Cval: (M, d, d). A batch of empirical covariance matrices
-    C_draws: (M,J,d,d) Posterior draws or single-sample estimator. (a plug-in estimate is J=1 repeated). 
+    Cval: (M,d,d) observed covariances. C_draws: (M,J,d,d) posterior draws (a plug-in estimate is J=1 repeated).
     dirs: (K,d) fixed directions or (M,K,d).
     Returns pit (M,K), predictive samples of v^T Ce v as (M,K,J)."""
-    #Get shape of draws
     M, J, d, _ = C_draws.shape
-    #Corrupt C_draw posterior observation matrix
     Ce_pred = wishart_channel(C_draws.reshape(M * J, d, d), N, gen).reshape(M, J, d, d)
-    #Batchify first axis
     if dirs.dim() == 2:
         dirs = dirs.unsqueeze(0).expand(M, -1, -1)
     # observed v^T Cval v
@@ -146,6 +142,7 @@ def _f_top_share(Ce):
 
 def _f_corr01(Ce):
     return Ce[..., 0, 1] / torch.sqrt(Ce[..., 0, 0] * Ce[..., 1, 1])
+
 
 _WC_FUNCS = {"logdet": _f_logdet, "logcond": _f_logcond, "top_share": _f_top_share, "corr01": _f_corr01}
 

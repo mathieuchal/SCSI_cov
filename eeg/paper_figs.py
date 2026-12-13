@@ -33,7 +33,10 @@ def save(fig, name, fmt="pdf"):
     fig.savefig(f"{PDF}/{name}.pdf", bbox_inches="tight"); fig.savefig(f"{PNG}/{name}.png", dpi=200, bbox_inches="tight"); plt.close(fig)
     print("wrote", f"{PDF}/{name}.pdf")
 
-# ------------------------------------------------------------------------------------------------ EEG
+
+# ------------------------------------------------------------------------------------------------ #
+# EEG
+# ------------------------------------------------------------------------------------------------ #
 def fig_eeg():
     """Wider than the other figures (7.4 in) so that the three panels are individually readable; PNG output."""
     # (a),(b): 5-fold subject-disjoint CV over all 109 subjects, pooled by eeg_cv_pool_calib.py (same run as panel (c))

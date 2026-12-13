@@ -36,7 +36,7 @@ Sn, _, W, d, _ = scm_win.shape
 N = int(round(float(np.median(z["neff_ratio"])) * int(z["n_win"]) * NEFF_SCALE))
 rng = np.random.default_rng(SEED); perm = rng.permutation(Sn)
 n_tr, n_va = int(0.65 * Sn), int(0.10 * Sn)
-if a.cv_folds==0:
+if a.cv_folds == 0:
     tr, va, te = perm[:n_tr], perm[n_tr:n_tr + n_va], perm[n_tr + n_va:]
 elif a.cv_folds > 0:                                       # must stay identical to eeg_exp.py's CV split
     folds = np.array_split(perm, a.cv_folds)
@@ -58,6 +58,8 @@ model.ema_net.load_state_dict(state)
 def scsi_draws(Ce, n_draws, gen=None):
     """SC-SI posterior draws (M, n_draws, d, d) on dev (SCSI.sample_posterior returns them on the CPU)"""
     return model.sample_posterior(Ce, n_draws, gen=gen).to(dev)
+
+
 iw = IWPrior(Ce_train, N, iters=800)
 print(f"device={dev}  N={N} d={d}; test subjects={len(te)}; SC-SI checkpoint k={KBEST}")
 
@@ -86,7 +88,11 @@ samplers = {"IW conjugate (ML-fitted)": iw.sample_posterior, "SC-SI (ours)": scs
 allm = {**{k: v[:, None].expand(-1, J, -1, -1) for k, v in plug.items()}, **post}
 
 res = {"N": N, "n_cases": int(len(Cal)), "n_test_subjects": int(len(te))}
-# ---- log-score and directional variances ---- #
+
+
+# ------------------------------------------------------------------------------------------------ #
+# log-score and directional variances
+# ------------------------------------------------------------------------------------------------ #
 Cref = Ce_train.mean(0)
 ev, evec = torch.linalg.eigh(Cref)
 dirs = torch.cat([torch.eye(d, dtype=DT, device=dev), evec[:, -3:].T], 0)
@@ -112,14 +118,27 @@ for a_, b_ in (("SC-SI (ours)", "Nonlinear shrinkage (LW)"), ("SC-SI (ours)", "I
     res["logscore_paired"][f"{a_} - {b_}"] = bootstrap_ci(sc[a_] - sc[b_], subj)
     print(f"paired log-score  {a_} - {b_}: {res['logscore_paired'][f'{a_} - {b_}'][0]:+.2f} [{res['logscore_paired'][f'{a_} - {b_}'][1]:+.2f},{res['logscore_paired'][f'{a_} - {b_}'][2]:+.2f}]")
 
-# ---- nonlinear functionals of C: posterior-predictive PIT ---- #
+
+# ------------------------------------------------------------------------------------------------ #
+# nonlinear functionals of C: posterior-predictive PIT
+# ------------------------------------------------------------------------------------------------ #
 oz = 6
+
+
 def f_logdet(C): return torch.linalg.slogdet(C)[1]
+
+
 def f_logoz(C): return torch.log(C[..., oz, oz])
+
+
 def f_top_share(C):
     w = safe_eigvalsh(C); return w[..., -1] / w.sum(-1)     # C is (n_cases,J,d,d): can exceed cuSOLVER's batch limit
+
+
 def f_cond(C):
     w = safe_eigvalsh(C); return torch.log(w[..., -1] / w[..., 0])
+
+
 FUN = {"log det C": f_logdet, "log C[Oz,Oz]": f_logoz, "top-eigenvalue share": f_top_share, "log cond. number": f_cond}
 res["functional"] = {}
 for fn, f in FUN.items():
@@ -140,13 +159,18 @@ for fn, f in FUN.items():
         r = res["functional"][fn][name]
         print(f"   {name:28s} " + "/".join(f"{v:.3f}" for v in r["cov"].values()) + f"   KS={r['ks']:.3f}")
 
-# ---- open-vs-closed Riemannian distance (pair the same epoch/half index of the two runs) ---- #
+
+# ------------------------------------------------------------------------------------------------ #
+# open-vs-closed Riemannian distance (pair the same epoch/half index of the two runs)
+# ------------------------------------------------------------------------------------------------ #
 rows = [(int(s), e, h) for s in te for e in range(7) for h in range(2)]
 Ao = torch.stack([scm_il[s, 0, e, h] for s, e, h in rows]); Ac = torch.stack([scm_il[s, 1, e, h] for s, e, h in rows])
 Bo = torch.stack([scm_il[s, 0, e, 1 - h] for s, e, h in rows]); Bc = torch.stack([scm_il[s, 1, e, 1 - h] for s, e, h in rows])
 sub_r = np.array([r[0] for r in rows])
 obs = airm_distance(Bo, Bc)
 res["distance"] = {}
+
+
 def draws_for(A, kind):
     if kind == "Sample cov.": return A[:, None].expand(-1, J, -1, -1)
     if kind == "Linear shrinkage (OAS)": return oas_shrink(A, N)[:, None].expand(-1, J, -1, -1)
@@ -154,6 +178,8 @@ def draws_for(A, kind):
     if kind == "RIE (BBP)": return rie_shrink(A, N)[:, None].expand(-1, J, -1, -1)
     if kind == "IW conjugate (ML-fitted)": return iw.sample_posterior(A, J, gen=gen)
     return scsi_draws(A, J, gen=gen)
+
+
 print("\nopen-vs-closed Riemannian distance: posterior predictive of the held-out half")
 for name in allm:
     Co, Cc = draws_for(Ao, name), draws_for(Ac, name)

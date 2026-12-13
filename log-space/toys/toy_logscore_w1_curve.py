@@ -48,7 +48,7 @@ def main(J=2000000, n_val=10, out=f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8.
         stem = f"{toy}_{TAGS[toy]}"
         exact = "oracle_exact" in o
         orc = o["oracle_exact"] if exact else o["oracle"]
-        # --- top: log-score gap ---
+        # ---- top: log-score gap ---- #
         ax = axs[0, c]
         tr = json.load(open(f"{R}/{stem}_train.json"))
         assert (tr["val_curve_J"], tr["val_curve_n_val"]) == (J, n_val), stem
@@ -86,7 +86,7 @@ def main(J=2000000, n_val=10, out=f"{paths.figs_dir('inf')}/logscore_w1_vs_k_d8.
             ax.set_ylabel(f"log-score: SC-SI $-$ oracle\n(J=2e6)")
         ax.annotate("oracle exact" if exact else "oracle MC", (0.02, 0.0), xycoords=ax.get_yaxis_transform(),
                     textcoords="offset points", xytext=(0, 3), ha="left", va="bottom", fontsize=7.5, color=INK3)
-        # --- bottom: mean-W1 ---
+        # ---- bottom: mean-W1 ---- #
         ax = axs[1, c]
         w = {int(k): v for k, v in tr[f"w1_curve_{agg}"].items()}
         iww = json.load(open(f"{R}/{toy}_W1.json"))[agg]["iw_ml"]["value"]

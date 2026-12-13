@@ -11,9 +11,9 @@ import torch
 from .linalg import DT
 
 
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # inverse-Wishart prior (Bartlett sampler, marginal likelihood, conjugate posterior)
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def sample_iw(nu, Psi, size, gen=None):
     """C ~ IW_d(nu, Psi); Psi may be (d,d) or (size,d,d).
     Runs on Psi's device; the randomness is drawn where gen lives, then moved (as linalg.draw_on)."""
@@ -81,7 +81,6 @@ class IWPrior:
         self.loglik = -float(loss)
 
     def posterior_params(self, Ce):
-        """Posterior parameters"""
         return self.nu0 + self.N, self.Psi0 + self.N * Ce.to(self.Psi0.device)
 
     def sample_posterior(self, Ce, n_draws, gen=None):
@@ -92,9 +91,9 @@ class IWPrior:
         return sample_iw(n, Bre, M * n_draws, gen).reshape(M, n_draws, self.d, self.d)
 
 
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # point estimators from (Ce, N) only
-# ----------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def oas_shrink(Ce, N):
     """Oracle-approximating shrinkage (Chen et al. 2010): linear shrinkage of Ce toward mu*I using only
     (Ce, N) -- the Gaussian-model analogue of Ledoit-Wolf linear shrinkage.  Ce: (...,d,d)."""

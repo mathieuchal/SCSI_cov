@@ -40,9 +40,9 @@ from evaluation.w1 import AGGS, get_reference, stats_np, w1_oracle_floor, w1_iwm
 import paths
 
 
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # the run evaluated
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def run_of(toy, a):
     """(results folder, tag, stem = {toy}_{tag}, entry of the value at best_k): the production run (paths.tag), or
     another run of the toy with --tag, whose value at best_k goes to "scsi_{tag}" instead of "scsi"."""
@@ -55,9 +55,9 @@ def scored_at(entry, tag, k):
     return entry.get("tag") == tag and entry.get("k") == k
 
 
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # log-score
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def logscore_select(toy, a, device):
     """Selection: the SC-SI log-score of the checkpoints of --ks on the selection pairs (J_select draws), into the
     run's _train.json ("val_curve", "val_curve_per_task"), then best_k: with finite data the argmax of this
@@ -72,13 +72,11 @@ def logscore_select(toy, a, device):
     if ks:
         train_file.check("val_curve_", J=a.J_select, n_val=a.n_val, val_seed=seed)
         vc, pt = train_file.get_val_curve(), train_file.get_val_curve_per_task()
-        
+
         todo = [k for k in ks if k not in vc]
         print(f"--- {stem}: trajectory, {len(ks)} checkpoints ({len(todo)} to score), selection pairs "
               f"(val_seed {seed}), J={a.J_select}", flush=True)
-        
         if todo:
-            #Draw calibration and validation pairs
             Ce_cal, Ce_val = val_pairs(toy, a.n_val, seed, device)
         for k in todo:
             e = log_score_scsi(toy, f"{R}/{stem}_k{k}.pt", Ce_cal, Ce_val, a.J_select, device, a.threads, a.chunk)
@@ -107,14 +105,13 @@ def logscore_report(toy, best_k, a, device):
     doc = logscore_file.data
     print(f"--- {toy.name}: report pairs (val_seed {seed}), J={a.J}", flush=True)
 
-    #Draw validation and calibration pairs
     Ce_cal, Ce_val = val_pairs(toy, a.n_val, seed, device)
     if "oracle" not in doc:
         doc |= log_score_oracle(toy, Ce_cal, Ce_val, a.J, device, a.hmc_chains, a.warmup)
         o = doc["oracle"]
         print(f"  oracle {o['mean']:.3f} +- {o['se']:.3f}  (ESS min {min(o['ess']):.0f}, {o['sec']:.0f}s)"
               + (f"  exact {doc['oracle_exact']['mean']:.3f}" if "oracle_exact" in doc else ""), flush=True)
-    
+
     if "iw_ml" not in doc and not a.no_iw:
         iw = iwml_logscore_fit(toy, a.n_val, seed, device)
         doc["iw_ml"] = log_score_iwml(iw, Ce_cal, Ce_val, a.J, device)
@@ -135,9 +132,9 @@ def evaluate_logscore(toy, a, device):
     print(f"  done {toy.name} in {time.time() - t0:.0f}s", flush=True)
 
 
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 # W1
-# ----------------------------------------------------------------------------------------------------------------- #
+# ------------------------------------------------------------------------------------------------ #
 def w1_reference(toy, a, device="cpu"):
     """(Ce, reference statistics) of the test tasks"""
     _, Ce = make_testset(toy, a.n_test)
@@ -224,7 +221,6 @@ def evaluate_w1(toy, a, device):
     print(f"  done {toy.name} in {time.time() - t0:.0f}s", flush=True)
 
 
-# ----------------------------------------------------------------------------------------------------------------- #
 if __name__ == "__main__":
     LS, W1 = LogScoreProtocol(), W1Protocol()
     ap = argparse.ArgumentParser(description="log-score or W1 of the toy runs (see the module docstring)")

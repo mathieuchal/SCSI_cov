@@ -29,7 +29,7 @@ from backend.toys import make_toy
 import paths
 
 
-if __name__=='__main__':
+if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument("--toy", required=True)
     ap.add_argument("--n_outer", type=int, default=700)
@@ -121,11 +121,9 @@ if __name__=='__main__':
                        720, 740, 760, 780, 800, 820, 840, 860, 880, 900, 920, 940, 960, 980, 1000, 1020, 1040, 1060, 1080,
                        1100, 1120, 1140, 1160, 1180, 1200, 1220, 1240, 1260, 1280, 1300,
                        1320, 1340, 1360, 1380, 1400, 1420, 1440, 1460, 1480, 1500, 1520, 1540, 1560, 1580, 1600, *range(1620, 5001, 20)) if k <= a.n_outer]
-    #Make results directory
     os.makedirs(a.out_dir, exist_ok=True)
     last = [resume_ckpt["k"] if resume_ckpt is not None else None]       # the last checkpoint saved = best_k
 
-    #checkpoint callback
     def cb(m, k):
         if k in CK:
             e0, n0 = m.ema_net, m.net

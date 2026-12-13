@@ -39,7 +39,6 @@ def bandpass(X, fs):
 def neff_ratio(x, max_lag):
     """Effective-sample-size ratio for the variance of a stationary Gaussian series x (1-D):
     Var(sample variance) = (2/n) sum_k rho_k^2  ->  N_eff / n = 1 / (1 + 2 sum_{k>=1} rho_k^2)."""
-    #Center data
     x = x - x.mean()
     n = len(x)
     f = np.fft.rfft(x, 2 * n)
