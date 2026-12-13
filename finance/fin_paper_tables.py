@@ -90,22 +90,28 @@ def table_b(res, z, reg, end):
     return out + [r"    \bottomrule", r"\end{tabular}"]
 
 
-if __name__ == "__main__":
-    res = json.load(open(f"{RES}/{RUN}_results.json")); z = np.load(f"{RES}/{RUN}_arrays.npz")
+def vol_terciles(end, dates, fold):
+    """market-volatility tercile of each case (0 low, 1 mid, 2 high): the trailing 63-day annualised volatility of the
+    equal-weight portfolio of all industries at its window end, terciles over the distinct window ends; also written,
+    per case, to VOL_OUT. -> (tercile per case, thresholds q1, q2)"""
     ew = np.nanmean(pd.read_pickle(os.path.join(HERE, "data", "ff48_vw_daily.pkl")).values, axis=1)
-    end = z["meta"][:, 1]; ue = np.unique(end)
+    ue = np.unique(end)
     vol = np.array([np.sqrt(np.mean(ew[e - 62:e + 1] ** 2) * 252) for e in ue])
     q1, q2 = np.quantile(vol, [1 / 3, 2 / 3])
     reg = ((vol > q1).astype(int) + (vol > q2).astype(int))[np.searchsorted(ue, end)]
-    # per-case market volatility and tercile, exported so that the terciles can be redone without the data
-    pd.DataFrame({"case": np.arange(len(end)), "fold": z["fold"], "window_end": z["dates"].astype("datetime64[D]")[end],
-                  "vol63": vol[np.searchsorted(ue, end)], "vol_tercile": reg}).to_csv(VOL_OUT, index=False, float_format="%.6f")
-    with open(VOL_OUT) as fh:
-        body = fh.read()
     with open(VOL_OUT, "w") as fh:
         fh.write(f"# trailing 63-day annualised volatility (%) of the equal-weight portfolio of all industries at each case's\n"
                  f"# window end (no look-ahead); terciles over the distinct window ends: thresholds {q1:.4f} / {q2:.4f};\n"
-                 f"# vol_tercile 0 = low, 1 = mid, 2 = high. Written by fin_paper_tables.py.\n" + body)
+                 f"# vol_tercile 0 = low, 1 = mid, 2 = high. Written by fin_paper_tables.py.\n")
+        pd.DataFrame({"case": np.arange(len(end)), "fold": fold, "window_end": dates[end],
+                      "vol63": vol[np.searchsorted(ue, end)], "vol_tercile": reg}).to_csv(fh, index=False, float_format="%.6f")
+    return reg, q1, q2
+
+
+def main():
+    res = json.load(open(f"{RES}/{RUN}_results.json")); z = np.load(f"{RES}/{RUN}_arrays.npz")
+    end = z["meta"][:, 1]
+    reg, q1, q2 = vol_terciles(end, z["dates"].astype("datetime64[D]"), z["fold"])
     nu = "/".join(f"{float(v):g}" for v in z["nu_hat"])
     head = (f"% run {RUN}: N={res['N']}, N_forward={res['N_forward']}, {res['n_cases']} test cases; OAS/LW/RIE (BBP) with n tuned on validation "
             f"({'/'.join(map(str, res['shrink_n']['OAS shrinkage']))}, {'/'.join(map(str, res['shrink_n']['LW nonlinear shrinkage']))}, "
@@ -120,3 +126,7 @@ if __name__ == "__main__":
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     open(OUT, "w").write(txt)
     print(txt); print("wrote", OUT)
+
+
+if __name__ == "__main__":
+    main()
