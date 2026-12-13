@@ -42,6 +42,19 @@ class Toy(ABC):
     def ref_posterior(self, Ce, n_draws, gen=None):
         """reference posterior draws given Ce (M, d, d) -> (M, n_draws, d, d)"""
 
+    def observe(self, n, gen=None):
+        """n tasks: C from the prior, then Ce = wishart_channel(C, N) from the same generator -> (C, Ce)"""
+        C = self.sample_prior(n, gen)
+        return C, wishart_channel(C, self.N, gen)
+
+    def training_ensemble(self, seed):
+        """the training data of SC-SI, from Generator(1000 + seed): with finite data the fixed ensemble of M Ce
+        (M, d, d); with infinite data (M = -1) the sampler B -> (B, d, d) of the fresh ensemble of each EM iteration"""
+        g = torch.Generator().manual_seed(1000 + seed)
+        if self.M == -1:
+            return lambda B: self.observe(B, g)[1]
+        return self.observe(self.M, g)[1]
+
 
 class HMCToy(Toy):
     """A toy whose reference posterior is sampled by batched HMC on an unconstrained parametrisation u of C.

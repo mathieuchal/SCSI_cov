@@ -29,14 +29,13 @@ from .protocol import M_INF, SEEDS
 
 def make_testset(toy, n=128, seed=SEEDS["test_tasks"]):
     """(C, Ce) of the n test tasks of the W1 evaluation"""
-    g = torch.Generator().manual_seed(seed)
-    C = toy.sample_prior(n, g)
-    return C, wishart_channel(C, toy.N, g)
+    return toy.observe(n, torch.Generator().manual_seed(seed))
 
 
 def _pairs(toy, n_val, gen, device):
-    C = toy.sample_prior(n_val, gen)
-    return wishart_channel(C, toy.N, gen).to(device), wishart_channel(C, toy.N, gen).to(device)
+    """n_val pairs (Ce_cal, Ce_val): two observations of the same C"""
+    C, Ce_cal = toy.observe(n_val, gen)
+    return Ce_cal.to(device), wishart_channel(C, toy.N, gen).to(device)
 
 
 def val_pairs(toy, n_val, seed, device="cpu"):
@@ -64,10 +63,10 @@ def run_seed(toy):
 
 
 def iwml_w1(toy, m_inf=M_INF):
-    """IW-ML of the W1 evaluation (and of the finite-data log-score): fitted on Generator(1000 + the run's seed), M (or
-    m_inf) Ce -- with finite data, exactly the training ensemble of SC-SI"""
-    g = torch.Generator().manual_seed(1000 + run_seed(toy))
-    Ce_tr = wishart_channel(toy.sample_prior(toy.M if toy.M > 0 else m_inf, g), toy.N, g)
+    """IW-ML of the W1 evaluation (and of the finite-data log-score), fitted on the training data of the run
+    (Toy.training_ensemble): with finite data its M Ce, with M=inf the ensemble of its first EM iteration (m_inf Ce)"""
+    ens = toy.training_ensemble(run_seed(toy))
+    Ce_tr = ens if toy.M > 0 else ens(m_inf)
     return fit_iw_cached(Ce_tr, toy.N, f"{paths.res_dir(toy.name)}/{toy.name}_iwfit_ref.pt")
 
 
@@ -78,4 +77,4 @@ def iwml_logscore_fit(toy, n_val, pair_seed, device="cpu", m_inf=M_INF):
         return iwml_w1(toy)
     g = torch.Generator().manual_seed(pair_seed)
     _pairs(toy, n_val, g, device)                                        # the pairs come first in the stream
-    return IWPrior(wishart_channel(toy.sample_prior(m_inf, g), toy.N, g).to(device), toy.N, iters=800)
+    return IWPrior(toy.observe(m_inf, g)[1].to(device), toy.N, iters=800)

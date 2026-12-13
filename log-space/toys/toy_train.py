@@ -28,7 +28,6 @@ lr0_k*lr_end/lr; lr0_k decays by a cosine from lr*0.5 (k=1) to lr*0.5*lr_outer_f
 import argparse, json, os, time
 import torch
 from backend.scsi import SCSI, SCSIConfig
-from backend.linalg import wishart_channel
 from backend.model import NORM_KEYS
 from backend.toys import make_toy
 import paths
@@ -93,15 +92,9 @@ if __name__ == '__main__':
     # checkpoint k the new seed --seed + 10000 k, so that the extension does not replay the streams of the original run
     stream_seed = a.seed if ck0 is None else a.seed + 10_000 * ck0["k"]
 
-    if infinite:  # fresh (C, Ce) ensemble every E-step
-        g = torch.Generator().manual_seed(1000 + stream_seed)
-
-        def Ce_tr(B):
-            return wishart_channel(toy.sample_prior(B, g), N, g)
-    else:
-        # the ONLY training data: one fixed ensemble of M noisy Ce, drawn from Generator(1000+seed), the same on a warm start
-        g = torch.Generator().manual_seed(1000 + a.seed)
-        C_tr = toy.sample_prior(toy.M, g); Ce_tr = wishart_channel(C_tr, N, g); del C_tr
+    # the ONLY training data, noisy Ce (Toy.training_ensemble): M=inf a fresh ensemble at every E-step, from the stream
+    # seed; finite data one fixed ensemble of M Ce from --seed, the same on a warm start
+    Ce_tr = toy.training_ensemble(stream_seed if infinite else a.seed)
     a.head = a.head or ("residual" if a.sampler == "sde" else "standardized")
     a.init = a.init or ("deconv" if a.encoding == "log" else "raw")
     SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "refresh_every", "orient_steps")
