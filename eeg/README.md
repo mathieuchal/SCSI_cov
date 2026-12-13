@@ -127,6 +127,7 @@ It only reads the JSON files of steps 3–4.
 | file | role |
 |---|---|
 | `run_cv.py` | runs steps 1–5 over the five folds |
+| `eeg_common.py` | what `eeg_exp.py` and `eeg_exp2.py` share: effective N, subject split, SC-SI checkpoints |
 | `geometry.py` | affine-invariant distance and tangent-space features (open-vs-closed distance, classifier) |
 | `paper_figs.py` | the paper figure `fig_eeg` (→ `paper/fig_real/`) |
 | `eeg_tables.py` | split-half coverage CIs and the paper's LaTeX tables (coverage, log-score gains, classification) (→ `results/`, `figs/eeg_paper_tables.txt`) |
