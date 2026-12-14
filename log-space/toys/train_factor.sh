@@ -1,17 +1,20 @@
 #!/bin/bash
-# The six d=8 toys of the tables with infinite data (M=inf), in factor-space: SC-SI transports the Cholesky factor of C
-# (--encoding chol; backend/charts.Chol), one training stage each with the cosine outer lr: k=0..1000, ar1 k=0..2000.
-# Architectures and tags of the log-space production runs (paths.ARCH). Outputs in results/factor-space/toys_M=-1/,
-# logs in ../logs/factor-space/. One run at a time; a run whose _train.json is already on disk is skipped (and
-# toy_train.py refuses to overwrite a run).
+# The six d=8 toys of the tables in factor-space: SC-SI transports the Cholesky factor of C (--encoding chol;
+# backend/charts.Chol), one training stage each with the cosine outer lr. Architectures and tags of the log-space
+# production runs (paths.ARCH).
+#   M=inf  (default)     k=0..1000, ar1 k=0..2000   -> results/factor-space/toys_M=-1/,   logs ../logs/factor-space/
+#   M=5000 (DATA=M5000)  k=0..700, as train_M5000.sh -> results/factor-space/toys_M=5000/, logs ../logs/factor-space/M=5000/
+# One run at a time; a run whose _train.json is already on disk is skipped (and toy_train.py refuses to overwrite a run).
 #
-#   bash train_factor.sh                 (from log-space/toys; master log ../logs/factor-space/train_factor.log)
+#   bash train_factor.sh                 (from log-space/toys; master log train_factor.log in the logs folder)
+#   DATA=M5000 bash train_factor.sh      (the finite-data runs)
 #   bash train_factor.sh factor_d8_inf   (only the toys given)
 #   DRY=1 bash train_factor.sh           (print the commands, run nothing)
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../.venv/bin/activate
-R=results/factor-space/toys_M=-1; L=../logs/factor-space
+DATA=${DATA:-inf}
+if [ "$DATA" = M5000 ]; then R=results/factor-space/toys_M=5000; L=../logs/factor-space/M=5000; else R=results/factor-space/toys_M=-1; L=../logs/factor-space; fi
 mkdir -p $R $L
 [ -z "${DRY:-}" ] && exec > >(tee -a $L/train_factor.log) 2>&1
 
@@ -24,14 +27,15 @@ run () {   # toy tag [toy_train args]
   $CMD > $L/${S}_train.log 2>&1
 }
 
-TOYS=${*:-"factor_d8_inf iw_ri_d8_inf iw_nonri_d8_inf iso_diag_d8_inf diag_d8_inf ar1_d8_inf"}
+TOYS=${*:-"factor_d8_$DATA iw_ri_d8_$DATA iw_nonri_d8_$DATA iso_diag_d8_$DATA diag_d8_$DATA ar1_d8_$DATA"}
 echo "=== start $(date -u)"
 for T in $TOYS; do
   TAG=$(python -c "import paths; print(paths.tag('$T'))")
+  K=1000; [ "$DATA" = M5000 ] && K=700
   case $T in
-    iso_diag_d8_inf) run $T $TAG --n_outer 1000 --hidden 1024 ;;
-    ar1_d8_inf)      run $T $TAG --n_outer 2000 --arch resnet --hidden 1024 ;;
-    *)               run $T $TAG --n_outer 1000 ;;
+    iso_diag_d8_*) run $T $TAG --n_outer $K --hidden 1024 ;;
+    ar1_d8_*)      run $T $TAG --n_outer $([ "$DATA" = M5000 ] && echo 700 || echo 2000) --arch resnet --hidden 1024 ;;
+    *)             run $T $TAG --n_outer $K ;;
   esac
 done
 echo "=== all done $(date -u)"
