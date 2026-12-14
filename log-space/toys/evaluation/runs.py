@@ -32,11 +32,11 @@ def trajectory_checkpoints(R, stem, ks, finite, best_k=None):
     return sorted({*found, best_k}) if best_k is not None and ks != "best" else found
 
 
-def select_toys(toys, regime):
+def select_toys(toys, regime, space="log-space"):
     """the comma list toys, or (None) the toys of the data regime with a production run on disk"""
     if toys:
         return toys.split(",")
-    R = paths.res_dir(regime)
+    R = paths.res_dir(regime, space)
     toys_selected = []
     for t, g in paths.tags(regime).items():
         if os.path.exists(f"{R}/{t}_{g}_train.json"):

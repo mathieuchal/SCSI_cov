@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 
 import torch
 
-from .linalg import DT, draw_on, empirical_cov, wishart_channel
+from .linalg import DT, draw_on, empirical_cov, wishart_channel, _safe_cholesky
 
 
 class Chart(ABC):
@@ -144,7 +144,11 @@ class Chol(Chart):
         C = C.to(DT)
         if eps0 > 0:
             C = C + eps0 * torch.eye(self.d, dtype=DT, device=C.device)
-        return self.flatten(torch.linalg.cholesky(C))
+        L, info = torch.linalg.cholesky_ex(C)
+        bad = info != 0
+        if bad.any():                                    # a numerically singular C (an empirical Ce of a nearly
+            L[bad] = _safe_cholesky(C[bad])              # singular C, e.g. AR(1)): eigenvalue floor, those only
+        return self.flatten(L)
 
     def decode(self, Y: torch.Tensor) -> torch.Tensor:
         Sigma = self.unflatten(Y.to(DT))

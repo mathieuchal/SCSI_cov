@@ -29,7 +29,7 @@ and W1), and the report always scores best_k. Examples:
     python evaluate.py w1 --data M5000
     python evaluate.py logscore --toys iw_ri_d8_inf --tag spectral_follmer --ks all --J_select 200000
 """
-import argparse, gc, time
+import argparse, gc, json, os, time
 import torch
 from backend.toys import make_toy
 from evaluation.protocol import LogScoreProtocol, W1Protocol
@@ -49,7 +49,26 @@ def run_of(toy, a):
     """(results folder, tag, stem = {toy}_{tag}, entry of the value at best_k): the production run (paths.tag), or
     another run of the toy with --tag, whose value at best_k goes to "scsi_{tag}" instead of "scsi"."""
     tag = a.tag or paths.tag(toy.name)
-    return paths.res_dir(toy.name), tag, f"{toy.name}_{tag}", "scsi" if tag == paths.tag(toy.name) else f"scsi_{tag}"
+    return paths.res_dir(toy.name, a.space), tag, f"{toy.name}_{tag}", "scsi" if tag == paths.tag(toy.name) else f"scsi_{tag}"
+
+
+REFERENCES = ("oracle", "oracle_exact", "iw_ml")
+
+
+def copy_references(toy, a, kind):
+    """a run of another space (--space factor-space): its results file {toy}_{kind}.json starts from the log-space one,
+    which holds the references (the oracle and IW-ML do not depend on the chart of SC-SI): its header and protocol and
+    the reference entries, not the SC-SI ones. Then only SC-SI is computed, on the same pairs / tasks. The caches of
+    the reference draws and of the IW-ML fit are read from log-space too (paths.res_dir(toy.name))."""
+    src, dst = f"{paths.res_dir(toy.name)}/{toy.name}_{kind}.json", f"{paths.res_dir(toy.name, a.space)}/{toy.name}_{kind}.json"
+    if a.space == "log-space" or os.path.exists(dst) or not os.path.exists(src):
+        return
+    d = json.load(open(src))
+    if kind == "logscore":
+        out = {k: v for k, v in d.items() if not k.startswith("scsi")}
+    else:                                                                   # {agg: {method: entry}} (W1, energy)
+        out = {k: ({m: e for m, e in v.items() if m in REFERENCES} if k in AGGS else v) for k, v in d.items()}
+    json.dump(out, open(dst, "w"), indent=1)
 
 
 def scored_at(entry, tag, k):
@@ -256,6 +275,8 @@ if __name__ == "__main__":
     ap.add_argument("metric", choices=["logscore", "w1", "energy"])
     ap.add_argument("--toys", default=None, help="comma-separated toy names (default: the runs of --data on disk)")
     paths.add_data_arg(ap)
+    ap.add_argument("--space", default="log-space", choices=paths.SPACES, help="results space of the runs (paths.py); "
+                    "another space than log-space reads its references from log-space (copy_references)")
     ap.add_argument("--tag", default=None, help="run to evaluate, {toy}_{tag} (default: the production run, paths.tag); "
                     "another run's value at best_k goes to the entry 'scsi_{tag}' instead of 'scsi'")
     ap.add_argument("--ks", default=None, help="'grid' | 'all' | 'best' | comma list (default: grid for M=inf, all else)")
@@ -286,5 +307,6 @@ if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if logscore:                                                            # log-score: TF32 matmuls throughout
         torch.backends.cuda.matmul.allow_tf32 = True; torch.backends.cudnn.allow_tf32 = True
-    for name in select_toys(a.toys, a.data):
+    for name in select_toys(a.toys, a.data, a.space):
+        copy_references(make_toy(name), a, {"logscore": "logscore", "w1": "W1", "energy": "energy"}[a.metric])
         {"logscore": evaluate_logscore, "w1": evaluate_w1, "energy": evaluate_energy}[a.metric](make_toy(name), a, device)
