@@ -5,17 +5,18 @@
 #   training     one stage each (cosine outer lr): iw_ri k=0..120, iso_diag k=0..240
 #   log-score    trajectory over every checkpoint at J=2e5, then best_k (the last checkpoint, as every M=inf run) at J=2e6
 #   W1           trajectory over every checkpoint and best_k
-# Tag spectral_follmer; outputs in results/log-space/toys_M=-1/ (log-score and W1 at best_k: entry "scsi_spectral_follmer" of
-# {toy}_logscore.json and {toy}_W1.json, next to the production run's "scsi"), logs in ../logs/. The oracle and IW-ML
-# references are those of the production runs (same pairs and test tasks; evaluate.py computes them if missing). A run
-# already trained is skipped and the evaluations are resumable.
+#   energy       best_k
+# Tag spectral_follmer; outputs in results/spectra-space/toys_M=-1/ (the run, and at best_k the entry
+# "scsi_spectral_follmer" of {toy}_logscore.json, _W1.json and _energy.json), logs in ../logs/. The oracle and IW-ML
+# references are those of log-space (evaluate.py copy_references: same pairs, seed 1000, and test tasks). A run already
+# trained is skipped and the evaluations are resumable.
 #
 #   bash train_spectral.sh             (from log-space/toys; master log ../logs/train_spectral.log)
 #   DRY=1 bash train_spectral.sh       (print the commands, run nothing)
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../.venv/bin/activate
-R=results/log-space/toys_M=-1; L=../logs
+R=results/spectra-space/toys_M=-1; L=../logs
 mkdir -p $R $L
 [ -z "${DRY:-}" ] && exec > >(tee -a $L/train_spectral.log) 2>&1
 TAG=spectral_follmer
@@ -35,6 +36,8 @@ for T in ${TOYS//,/ }; do
   if [ -f $R/${S}_k${K}.pt ]; then echo "=== $S (k=0..$K) already trained, skipped"; continue; fi
   run "python toy_train.py --toy $T --tag $TAG $ARGS --n_outer $K" ${S}_train.log
 done
-run "python evaluate.py logscore --toys $TOYS --tag $TAG --ks all --J_select 200000" logscore_${TAG}.log
-run "python evaluate.py w1 --toys $TOYS --tag $TAG --ks all" W1_${TAG}.log
+E="--toys $TOYS --tag $TAG --space spectra-space"
+run "python evaluate.py logscore $E --ks all --select_seed 1000 --J_select 200000" logscore_${TAG}.log
+run "python evaluate.py w1 $E --ks all" W1_${TAG}.log
+run "python evaluate.py energy $E" energy_${TAG}.log
 echo "=== all done $(date -u)"

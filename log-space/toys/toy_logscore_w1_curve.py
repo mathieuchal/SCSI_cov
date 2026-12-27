@@ -8,9 +8,9 @@ Inputs
   W1 (default median over the test tasks, --mean the mean): SC-SI trajectory = "w1_curve_median" / "w1_curve_mean"
              of the run's _train.json (evaluate.py w1); IW-ML from results/log-space/toys_M=-1/{toy}_W1.json (evaluate.py w1).
 
-    python toy_logscore_w1_curve.py               -> figs/logscore_w1_vs_k_d8.png
-    python toy_logscore_w1_curve.py --no_hetero   -> figs/logscore_w1_vs_k_d8_nohetero.png
-    python toy_logscore_w1_curve.py --mean        -> figs/logscore_w1_vs_k_d8_meanW1.png
+    python toy_logscore_w1_curve.py               -> figs/log-space/toys_M=-1/logscore_w1_vs_k_d8.png
+    python toy_logscore_w1_curve.py --no_hetero   -> figs/log-space/toys_M=-1/logscore_w1_vs_k_d8_nohetero.png
+    python toy_logscore_w1_curve.py --mean        -> figs/log-space/toys_M=-1/logscore_w1_vs_k_d8_meanW1.png
 """
 import json, math, os, sys
 import numpy as np

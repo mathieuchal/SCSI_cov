@@ -36,6 +36,7 @@ class ModelConfig:
     activation: str = "silu"    # 'mlp' only: silu | relu | gelu | tanh
     nhead: int = 8              # 'transformer' and 'structured' only: attention heads
     head: str = "residual"      # 'residual' (sde sampler only) | 'standardized'
+    out_norm: bool = True       # 'residual': scale the network's raw output by mean(sd) (False: by 1)
 
 
 @dataclass
@@ -325,7 +326,7 @@ class SCSI:
         cfg = self.cfg
         m = cfg.model
         return make_drift(m.arch, self.S.p, hidden=m.hidden, depth=m.depth, d=self.S.d, nhead=m.nhead, N=cfg.N,
-                          activation=m.activation, norm=norm).to(self.device)
+                          activation=m.activation, norm=norm, out_norm=m.out_norm).to(self.device)
 
     def _norm_stats(self, Ye: torch.Tensor, Y: torch.Tensor) -> dict:
         """normalisation statistics of the drift's head (model.py), from the conditioning Ye and clean targets Y.

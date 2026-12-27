@@ -63,7 +63,7 @@ def parse_args():
     ap.add_argument("--J", type=int, default=200000,
                     help="posterior draws per test case for the SC-SI and IW-ML log-scores, drawn in blocks of --block")
     ap.add_argument("--J_draws", type=int, default=256,
-                    help="the first J_draws of these draws are kept for coverage, posterior means and the Bayes K")
+                    help="the first J_draws of the J draws are kept for coverage, posterior means and the Bayes K")
     ap.add_argument("--block", type=int, default=1024, help="posterior draws per case per block")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--folds", default="1995,2005,2015")
@@ -119,6 +119,7 @@ class Market:
         return int(np.searchsorted(self.year, y))
 
     def window_ok(self, e, assets):
+        """Check the window is valid, i.e. there is no NaN values in the time window."""
         return not np.isnan(self.R[e - self.NW + 1: e + 1 + self.NF, assets]).any()
 
     def scm(self, e, assets, lo=None, hi=None):
@@ -253,22 +254,23 @@ def calibrate_neff(mk, rng):
     return best, table
 
 
+@torch.no_grad()
 def posterior_scores(draw, Rf, Fwd, nu, NfE, J, keep, block, device, seed=1):
     """J posterior draws per case from draw(b, gen) -> (M,b,d,d), in blocks (generator seeded once): per-case log-scores
     (tempered Wishart of the forward window, Gaussian daily, Student-t daily; log of the mean over the J draws) and the
     first `keep` draws"""
     gen = torch.Generator(device=device).manual_seed(seed)
     A, kept, done = None, [], 0
-    with torch.no_grad():
-        while done < J:
-            b = min(block, J - done)
-            Cs = draw(b, gen)
-            if done < keep:
-                kept.append(Cs[:, :keep - done])
-            per_draw = (wishart_logscore(Fwd, NfE, Cs), daily_logdensity(Rf, Cs), daily_logdensity(Rf, Cs, nu))
-            a = tuple(torch.logsumexp(x, 1) for x in per_draw)
-            A = a if A is None else tuple(torch.logaddexp(x, y) for x, y in zip(A, a))
-            done += b
+    while done < J:
+        b = min(block, J - done)
+        #Posterior sample
+        Cs = draw(b, gen)
+        if done < keep:
+            kept.append(Cs[:, :keep - done])
+        per_draw = (wishart_logscore(Fwd, NfE, Cs), daily_logdensity(Rf, Cs), daily_logdensity(Rf, Cs, nu))
+        a = tuple(torch.logsumexp(x, 1) for x in per_draw)
+        A = a if A is None else tuple(torch.logaddexp(x, y) for x, y in zip(A, a))
+        done += b
     lJ = math.log(J)
     return (A[0] - lJ, (A[1] - lJ).mean(-1), (A[2] - lJ).mean(-1)), torch.cat(kept, 1)
 
@@ -316,7 +318,6 @@ def train_or_load(model, Ce_tr, val, NfE, CK, ck_dir, val_json, args, fi, device
     model.fit(Ce_tr, callback=cb)
     json.dump({"logscore": val_curve, "worst_ks": val_wc}, open(val_json, "w"))
     return val_curve, val_wc
-
 
 def diag_ks(model, Ce_tr, val, N, NfE, CK, ck_dir, args, device):
     """worst-case PIT-KS on the validation pairs of the IW posterior, the plug-ins and every SC-SI checkpoint"""

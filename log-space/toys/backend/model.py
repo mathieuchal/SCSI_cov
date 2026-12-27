@@ -229,9 +229,13 @@ ARCHS = {"mlp": Drift, "resnet": ResNetDrift, "transformer": TransformerDrift, "
 
 
 def make_drift(arch: str, p: int, mu=None, sd=None, hidden=256, depth=4, d=None, nhead=8, N=1, activation="silu",
-               norm: dict | None = None):
+               norm: dict | None = None, out_norm: bool = True):
     """The drift network `arch` (mlp | resnet | transformer | structured). Its head follows from the normalisation
     statistics: `norm` (a dict, see the module docstring), or (mu, sd) for the residual head. activation: hidden-layer
-    nonlinearity of the plain MLP Drift only (the other architectures keep theirs)."""
+    nonlinearity of the plain MLP Drift only (the other architectures keep theirs). out_norm False: the residual
+    head's output scale is 1 instead of mean(sd)."""
     norm = norm if norm is not None else {"mu": mu, "sd": sd}
-    return ARCHS[arch](p, norm, hidden=hidden, depth=depth, d=d, nhead=nhead, N=N, activation=activation)
+    net = ARCHS[arch](p, norm, hidden=hidden, depth=depth, d=d, nhead=nhead, N=N, activation=activation)
+    if not out_norm and net.head == "residual":
+        net.out_scale = 1.0
+    return net

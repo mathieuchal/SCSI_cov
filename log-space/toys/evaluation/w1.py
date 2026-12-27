@@ -47,8 +47,7 @@ def rhat(x):
 
 
 def get_reference(toy, Ce, n_ref, cache, warmup=1500):
-    """oracle posterior draws (n_test, n_ref, d, d) given the test Ce and their sampler diagnostics, cached in cache
-    (the cache ignores n_ref: another n_ref needs its own file)"""
+    """oracle posterior draws (n_test, n_ref, d, d) given the test Ce and their sampler diagnostics, cached in cache"""
     if os.path.exists(cache):
         z = torch.load(cache, map_location="cpu")
         return z["Cs"].to(DT).to(Ce.device), z.get("diag", {})

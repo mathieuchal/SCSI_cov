@@ -13,9 +13,10 @@ oracle at the same J otherwise. For the IW toys the IW-ML gap is the closed-form
 10-pair estimate is noise there), as in the figure toy_logscore_w1_curve.py. Bold: the better of SC-SI / IW-ML in each
 column, at the printed precision.
 
-    python toy_paper_table.py                 -> figs/toy_paper_table.txt (LaTeX rows, W1 median and W1 mean tables)
-    python toy_paper_table.py --data M5000    -> figs_M=5000/toy_paper_table.txt (the M=5000 runs present)
+    python toy_paper_table.py                 -> figs/log-space/toys_M=-1/toy_paper_table.txt (LaTeX rows, W1 median and W1 mean tables)
+    python toy_paper_table.py --data M5000    -> figs/log-space/toys_M=5000/toy_paper_table.txt (the M=5000 runs present)
     python toy_paper_table.py --no_hetero     (leave out the heteroskedastic toy)
+    python toy_paper_table.py --space factor-space [--data M5000]   -> figs/factor-space/toys_M={-1,5000}/toy_paper_table.txt
 """
 import argparse, json, math, os
 from evaluation.logscore import IW_EXACT_EXPECTED, paired
@@ -77,8 +78,8 @@ if __name__ == "__main__":
     paths.add_data_arg(ap)
     ap.add_argument("--out", default=None, help="default {figs folder of --data}/toy_paper_table.txt")
     a = ap.parse_args()
-    R = paths.res_dir(a.data)
-    a.out = a.out or f"{paths.figs_dir(a.data)}/toy_paper_table.txt"
+    R = paths.res_dir(a.data, a.space)
+    a.out = a.out or f"{paths.figs_dir(a.data, a.space)}/toy_paper_table.txt"
     rows = [(n, paths.toy_name(paths.base(t), a.data)) for n, t in ROWS if not (a.no_hetero and t == "hetero_d8_inf")]
     rows = [(n, t) for n, t in rows if os.path.exists(f"{R}/{t}_logscore.json") and os.path.exists(f"{R}/{t}_W1.json")]
     os.makedirs(os.path.dirname(a.out), exist_ok=True)

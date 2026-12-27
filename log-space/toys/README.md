@@ -15,9 +15,9 @@ All commands below are run from `log-space/toys` inside this venv (`source ../.v
 The result files of the production runs are versioned: `{STEM}_train.json` (log-score and W1 trajectories along training), `{toy}_logscore.json` (log-scores at `best_k`) and `{toy}_W1.json` (W1 at `best_k`), with `STEM={toy}_{tag}`. The figure and the tables are built from these files alone, so they can be reproduced right after cloning, without training a model and without a GPU:
 
 ```bash
-python toy_logscore_w1_curve.py     # figure: figs/logscore_w1_vs_k_d8.png (also --mean, --no_hetero)
-python toy_paper_table.py           # paper table: figs/toy_paper_table.txt
-python toy_w1_tables.py             # W1 tables: figs/toy_w1_table_{mean,median}.{md,tex}
+python toy_logscore_w1_curve.py     # figure: figs/log-space/toys_M=-1/logscore_w1_vs_k_d8.png (also --mean, --no_hetero)
+python toy_paper_table.py           # paper table: figs/log-space/toys_M=-1/toy_paper_table.txt
+python toy_w1_tables.py             # W1 tables: figs/log-space/toys_M=-1/toy_w1_table_{mean,median}.{md,tex}
 ```
 
 The trained models, checkpoints, reference posteriors and IW-ML fits (`*.pt`) are not versioned. Steps 1–3 below regenerate everything from scratch: training, then evaluation. The reference posteriors `{toy}_ref.pt` and the IW-ML fits `{toy}_iwfit_ref.pt` are rebuilt automatically when missing.
@@ -43,7 +43,7 @@ The library modules are in two packages, `backend/` (the model and the toys) and
 | `evaluate.py` | the evaluation script (steps 2 and 3) |
 | `toy_logscore_w1_curve.py`, `toy_logscore_w1_curve_spectral.py`, `toy_paper_table.py`, `toy_w1_tables.py` | the figures and the tables (step 4) |
 
-**Data regimes.** A toy name ends with its regime: `{base}_d8_inf` for infinite data (a fresh training ensemble at every E-step, `toy.M == -1`), `{base}_d8_M5000` for one fixed training ensemble of M=5000 noisy Ce. Results go to `results/log-space/toys_M=-1/` or `results/log-space/toys_M=5000/`, figures and tables to `figs/` or `figs_M=5000/`. **Spaces:** `results/log-space/` holds every run transporting log C (and the spectral runs), `results/factor-space/` the runs transporting the Cholesky factor of C (`--encoding chol`, `train_factor.sh`); `toy_train.py` picks the space from the chart (`paths.space_of`) and refuses to overwrite an existing run. The scripts that handle one toy derive the folder from its name. The evaluation and table scripts take `--data inf|M5000` (default `inf`). By default the evaluation scripts process every run of that regime present on disk; `--toys a,b` restricts them.
+**Data regimes.** A toy name ends with its regime: `{base}_d8_inf` for infinite data (a fresh training ensemble at every E-step, `toy.M == -1`), `{base}_d8_M5000` for one fixed training ensemble of M=5000 noisy Ce. Results go to `results/{space}/toys_M=-1/` or `results/{space}/toys_M=5000/`, figures and tables to `figs/{space}/toys_M=-1/` or `figs/{space}/toys_M=5000/`. **Spaces:** `log-space` holds the runs transporting log C (the production runs), `factor-space` those transporting the Cholesky factor of C (`--encoding chol`, `train_factor.sh`), `spectra-space` the spectral runs (`--encoding spectral`, `train_spectral.sh`); the references of every space are those of log-space; `toy_train.py` picks the space from the chart (`paths.space_of`) and refuses to overwrite an existing run. The scripts that handle one toy derive the folder from its name. The evaluation and table scripts take `--data inf|M5000` (default `inf`) and `--space log-space|factor-space` (default `log-space`). By default the evaluation scripts process every run of that regime present on disk; `--toys a,b` restricts them.
 
 ## The seven production runs (M=inf)
 
@@ -128,15 +128,15 @@ A complement to the W1 on the whole matrix (`evaluation/energy.py`): per test ta
 ## 4. Figure and tables
 
 ```bash
-python toy_logscore_w1_curve.py               # figs/logscore_w1_vs_k_d8.png          (W1 median)
-python toy_logscore_w1_curve.py --mean        # figs/logscore_w1_vs_k_d8_meanW1.png   (W1 mean)
-python toy_logscore_w1_curve.py --no_hetero   # figs/logscore_w1_vs_k_d8_nohetero.png
-python toy_logscore_w1_curve_spectral.py      # figs/logscore_w1_vs_k_d8_spectral.png   (with the spectral runs)
-python toy_paper_table.py                     # figs/toy_paper_table.txt   (paper table, LaTeX rows)
-python toy_w1_tables.py                       # figs/toy_w1_table_{mean,median}.{md,tex}   (W1 only)
+python toy_logscore_w1_curve.py               # figs/log-space/toys_M=-1/logscore_w1_vs_k_d8.png          (W1 median)
+python toy_logscore_w1_curve.py --mean        # figs/log-space/toys_M=-1/logscore_w1_vs_k_d8_meanW1.png   (W1 mean)
+python toy_logscore_w1_curve.py --no_hetero   # figs/log-space/toys_M=-1/logscore_w1_vs_k_d8_nohetero.png
+python toy_logscore_w1_curve_spectral.py      # figs/spectra-space/toys_M=-1/logscore_w1_vs_k_d8_spectral.png   (with the spectral runs)
+python toy_paper_table.py                     # figs/log-space/toys_M=-1/toy_paper_table.txt   (paper table, LaTeX rows)
+python toy_w1_tables.py                       # figs/log-space/toys_M=-1/toy_w1_table_{mean,median}.{md,tex}   (W1 only)
 ```
 
-With `--data M5000`, the tables go to `figs_M=5000/`. The figure is drawn for M=inf only.
+With `--data M5000`, the tables go to `figs/log-space/toys_M=5000/`. The figure is drawn for M=inf only.
 
 **The figure** (M=inf) has one column per toy:
 - top row: the SC-SI log-score minus the oracle along k (`val_curve`);
@@ -145,7 +145,7 @@ With `--data M5000`, the tables go to `figs_M=5000/`. The figure is drawn for M=
 
 **The paper table** reads `{toy}_logscore.json` and `{toy}_W1.json`, so it reports SC-SI at `best_k`. Its columns are the log-score gap, oracle − method, paired over the 10 pairs, then the six W1 statistics and their average. It writes two tables, W1 median and W1 mean. For the IW toys, the IW-ML gap is the closed-form expected gap `IW_EXACT_EXPECTED` (−0.001), defined in `evaluation/logscore.py`.
 
-**The spectral figure** (`toy_logscore_w1_curve_spectral.py`) is the `--no_hetero` figure with, in green, the spectral runs (below) in the IW-RI and iso-diagonal columns; their log-score trajectory is at J=2·10⁵ (the blue curves: J=2·10⁶). It also writes `figs/toy_spectral_table.txt`: at `best_k`, the log-score gap to the oracle (paired, J=2·10⁶) and the W1 of the spectral and production runs, IW-ML and the oracle floor.
+**The spectral figure** (`toy_logscore_w1_curve_spectral.py`) is the `--no_hetero` figure with, in green, the spectral runs (below) in the IW-RI and iso-diagonal columns; their log-score trajectory is at J=2·10⁵ (the blue curves: J=2·10⁶). It also writes `figs/log-space/toys_M=-1/toy_spectral_table.txt`: at `best_k`, the log-score gap to the oracle (paired, J=2·10⁶) and the W1 of the spectral and production runs, IW-ML and the oracle floor.
 
 Nothing is recomputed in step 4: steps 1–3 produce every number.
 
@@ -154,10 +154,10 @@ Nothing is recomputed in step 4: steps 1–3 produce every number.
 For a rotationally invariant prior, the posterior of the eigenvalues of C given Ce depends only on the eigenvalues of Ce. The spectral runs (`SCSIConfig.encoding="spectral"`, `charts.Spec`) learn this d-dimensional conditional law; the eigenvectors of each final draw are then sampled given Ce by a Metropolis–Hastings chain on the orthogonal group (`charts.sample_orientation`, 30000 Givens steps). Two toys have such a prior, `iw_ri_d8_inf` and `iso_diag_d8_inf`. Their runs (tag `spectral_follmer`) keep the hyperparameters of the former `spectra-space` experiment (`train_spectral.sh`: Föllmer SDE with σ=1 and 50 steps, standardized head, MLP-4 w256, initial prior `raw`), trained in one stage (k=0..120 and k=0..240). `best_k` is the last checkpoint, as for every M=inf run.
 
 ```bash
-bash train_spectral.sh      # training, log-score (trajectory at J=2e5, best_k at J=2e6) and W1, about 3 h on one GPU
+bash train_spectral.sh      # training, log-score (trajectory at J=2e5, best_k at J=2e6), W1 and energy, about 3 h on one GPU
 ```
 
-The references are those of the production runs (same pairs and test tasks), computed by `evaluate.py` if missing. The evaluation takes `--tag spectral_follmer`; the value at `best_k` goes to the entry `scsi_spectral_follmer` of `{toy}_logscore.json` and `{toy}_W1.json`, next to the production run's `scsi`. In the iso-diagonal training, a few gradient steps had a non-finite loss (k=97 and 163, 23 and 21 of 800) and were skipped.
+The runs and their results are in `results/spectra-space/toys_M=-1/`, the spectral figure and table in `figs/spectra-space/toys_M=-1/`. The references are those of log-space (same pairs and test tasks, copied by `evaluate.py`). The evaluation takes `--tag spectral_follmer --space spectra-space`; the value at `best_k` is the entry `scsi_spectral_follmer` of `{toy}_logscore.json`, `{toy}_W1.json` and `{toy}_energy.json`. In the iso-diagonal training, a few gradient steps had a non-finite loss (k=97 and 163, 23 and 21 of 800) and were skipped.
 
 ## Finite data: the M=5000 runs
 

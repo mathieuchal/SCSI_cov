@@ -58,6 +58,8 @@ if __name__ == '__main__':
     ap.add_argument("--head", default=None, choices=["residual", "standardized"], help="SCSIConfig.head -- drift output "
                      "head (default: residual for sde, standardized for ode)")
     ap.add_argument("--refresh_every", type=int, default=0, help="SCSIConfig.refresh_every (standardized head only)")
+    ap.add_argument("--no_out_norm", dest="out_norm", action="store_false", help="SCSIConfig.out_norm False: the "
+                    "residual head's output is not scaled by mean(sd)")
     ap.add_argument("--init", default=None, choices=["deconv", "raw"], help="SCSIConfig.init -- initial prior "
                      "(default: deconv for the log encoding, raw otherwise)")
     ap.add_argument("--orient_steps", type=int, default=30000, help="SCSIConfig.orient_steps (spectral only)")
@@ -81,7 +83,9 @@ if __name__ == '__main__':
     d, N = toy.d, toy.N
     infinite = (toy.M == -1)
     print(f"infinite is set to {infinite}")
-    ck0 = torch.load(a.init_from, map_location="cpu") if a.init_from else None
+    ck0=None
+    if a.init_from and os.path.exists(a.init_from):
+        ck0 = torch.load(a.init_from, map_location="cpu") if a.init_from else None
     if ck0 is not None:                                      # the architecture and options come from the checkpoint
         a.hidden, a.depth, a.arch, a.nhead = ck0["hidden"], ck0["depth"], ck0["arch"], ck0.get("nhead", a.nhead)
         for k, v in ck0.get("scsi", {}).items():
@@ -105,10 +109,11 @@ if __name__ == '__main__':
     Ce_tr = toy.training_ensemble(stream_seed if infinite else a.seed)
     a.head = a.head or ("residual" if a.sampler == "sde" else "standardized")
     a.init = a.init or ("deconv" if a.encoding == "log" else "raw")
-    SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "refresh_every", "orient_steps")
+    SCSI_OPTS = ("encoding", "sampler", "n_steps", "ode_method", "sigma", "ref_sd", "head", "out_norm", "refresh_every",
+                 "orient_steps")
     cfg = SCSIConfig.from_flat(
         N=N, d=d, seed=stream_seed, threads=a.threads, device=a.device,
-        arch=a.arch, hidden=a.hidden, depth=a.depth, nhead=a.nhead, head=a.head,                           # model
+        arch=a.arch, hidden=a.hidden, depth=a.depth, nhead=a.nhead, head=a.head, out_norm=a.out_norm,      # model
         encoding=a.encoding, orient_steps=a.orient_steps,                                                  # chart
         sampler=a.sampler, n_steps=a.n_steps, sigma=a.sigma, ode_method=a.ode_method, ref_sd=a.ref_sd,     # sampler
         n_outer=a.n_outer, steps_first=a.steps_first, steps_outer=a.steps_outer, batch=a.batch, lr=a.lr,   # training

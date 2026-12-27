@@ -40,8 +40,12 @@ def parse():
     """The file stacks several blocks (value-weighted, equal-weighted, ... returns) separated by
     blank/header lines. We extract the "Average Value Weighted Returns -- Daily" block only."""
     raw = open(CSV_PATH, encoding="latin-1").read().split("\n")
-    start = next(i for i, l in enumerate(raw) if "Average Value Weighted Returns -- Daily" in l)
-    end = next(i for i, l in enumerate(raw) if "Average Equal Weighted Returns -- Daily" in l)
+    for i, l in enumerate(raw):
+        if "Average Value Weighted Returns -- Daily" in l:
+            start=i
+        elif "Average Equal Weighted Returns -- Daily" in l:
+            end=i
+
     block = "\n".join(raw[start + 1:end]).strip()
     df = pd.read_csv(io.StringIO(block), index_col=0)
     df.index = pd.to_datetime(df.index.astype(str), format="%Y%m%d")

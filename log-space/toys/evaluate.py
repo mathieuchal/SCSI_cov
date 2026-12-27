@@ -119,7 +119,9 @@ def logscore_report(toy, best_k, a, device):
     pairs (toy_data.iwml_logscore_fit)."""
     R, tag, stem, ekey = run_of(toy, a)
     logscore_file = Results(f"{R}/{toy.name}_logscore.json", header={"toy": toy.name, "N": toy.N, "d": toy.d})
+    #Retrieve the report seed
     seed = logscore_file.pair_seed("", a.report_seed)
+    #Check 
     logscore_file.check("", J=a.J, n_val=a.n_val, val_seed=seed)
     doc = logscore_file.data
     print(f"--- {toy.name}: report pairs (val_seed {seed}), J={a.J}", flush=True)
@@ -274,9 +276,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="log-score or W1 of the toy runs (see the module docstring)")
     ap.add_argument("metric", choices=["logscore", "w1", "energy"])
     ap.add_argument("--toys", default=None, help="comma-separated toy names (default: the runs of --data on disk)")
-    paths.add_data_arg(ap)
-    ap.add_argument("--space", default="log-space", choices=paths.SPACES, help="results space of the runs (paths.py); "
-                    "another space than log-space reads its references from log-space (copy_references)")
+    paths.add_data_arg(ap)                  # --data and --space; another space than log-space reads its references
+                                            # from log-space (copy_references)
     ap.add_argument("--tag", default=None, help="run to evaluate, {toy}_{tag} (default: the production run, paths.tag); "
                     "another run's value at best_k goes to the entry 'scsi_{tag}' instead of 'scsi'")
     ap.add_argument("--ks", default=None, help="'grid' | 'all' | 'best' | comma list (default: grid for M=inf, all else)")

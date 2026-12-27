@@ -5,8 +5,9 @@ W1 / ref-sd per statistic, aggregated over the 128 test tasks by the mean (table
 last column = average over the statistics ("value"; corr01 left out for the diagonal toy, whose reference has zero sd
 there). Bold: the better of SC-SI / IW-ML in each column, at the printed precision.
 
-    python toy_w1_tables.py      -> figs/toy_w1_table_{mean,median}.{md,tex}
-    python toy_w1_tables.py --data M5000   -> figs_M=5000/...  (the M=5000 runs present in results/log-space/toys_M=5000)
+    python toy_w1_tables.py      -> figs/log-space/toys_M=-1/toy_w1_table_{mean,median}.{md,tex}
+    python toy_w1_tables.py --data M5000   -> figs/log-space/toys_M=5000/...  (the M=5000 runs present in results/log-space/toys_M=5000)
+    python toy_w1_tables.py --space factor-space [--data M5000]   -> figs/factor-space/toys_M={-1,5000}/...
 """
 import argparse, json, math, os
 import paths
@@ -53,7 +54,7 @@ if __name__ == "__main__":
     paths.add_data_arg(ap)
     ap.add_argument("--no_hetero", action="store_true", help="leave out the heteroskedastic toy")
     a = ap.parse_args()
-    R, out_dir = paths.res_dir(a.data), paths.figs_dir(a.data)
+    R, out_dir = paths.res_dir(a.data, a.space), paths.figs_dir(a.data, a.space)
     rows = [(n, paths.toy_name(paths.base(t), a.data)) for n, t in ROWS if not (a.no_hetero and t == "hetero_d8_inf")]
     rows = [(n, t) for n, t in rows if os.path.exists(f"{R}/{t}_W1.json")]
     os.makedirs(out_dir, exist_ok=True)
